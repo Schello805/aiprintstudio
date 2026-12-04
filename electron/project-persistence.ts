@@ -14,7 +14,7 @@ export const studioProjectSchema = z.object({
   settings: z.object({
     widthMm:z.number().min(20).max(300), baseMm:z.number().min(0.8).max(10), reliefMm:z.number().min(0.5).max(20),
     smoothing:z.number().min(0).max(8), detail:z.number().min(0).max(2),
-    processingMode:z.enum(["auto","vector","wordmark","depth","height"]),
+    processingMode:z.enum(["auto","vector","wordmark","depth","height","coaster"]),
     profile:z.enum(["fast","balanced","fine","photo","logo"]), raiseLightAreas:z.boolean(),
     multicolorEnabled:z.boolean(), colorCount:z.number().int().min(1).max(16),
     sourceColors:z.array(color).min(1).max(16), colors:z.array(color).min(1).max(16),

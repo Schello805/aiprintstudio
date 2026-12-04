@@ -9,7 +9,7 @@ CAD-Pläne und Mesh-Dateien bleiben standardmäßig auf dem eigenen Mac.
 
 [![Quality](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml/badge.svg)](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml)
 
-> Aktueller Quellcode-Stand: Version 0.31.55. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
+> Aktueller Quellcode-Stand: Version 0.31.56. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
 > AMS-3MF-Dateien sowie einfache, per OpenAI geplante und lokal konstruierte
 > Prompt-zu-3D-Modelle sind testbar. Die vollständige Rundum-Rekonstruktion aus
 > einem einzelnen Bild bleibt eine spätere Ausbaustufe.
@@ -57,6 +57,11 @@ grundsätzlich kompatibel.
   die Konturqualität dadurch nicht verschlechtert wird
 
 ## Studio-Workflows
+
+Unter **Bild zu 3D → Untersetzer** entsteht eine runde Platte mit ebener,
+farbiger Oberseite. Standard sind 100 mm Durchmesser und 3 mm Dicke; beide
+Maße sind einstellbar. Das Logo verändert die Oberfläche nicht in der Höhe.
+Nichtquadratische Bilder werden zentriert und ohne Verzerrung eingepasst.
 
 ### Bild zu 3D
 

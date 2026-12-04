@@ -156,6 +156,19 @@
 - Fehlen Zertifikat oder Notarisierungszugang, wird kein unsicherer offizieller
   Release mehr erzeugt.
 
+## 0.31.56 – 2026-12-04
+
+- „Auf gut Glück“ berücksichtigt beim Export die Float32-Genauigkeit von
+  binären STL-Dateien. Kollabierende Kleinstflächen werden mit erhaltener
+  Topologie und Materialzuordnung neu trianguliert und erneut geprüft.
+- STL, 3MF und Vorschau verwenden nach dieser Korrektur dieselbe Geometrie.
+  Offene oder tatsächlich beschädigte Eingangsmeshes bleiben gesperrt.
+- Neue Ergebnisart **Untersetzer**: runde Platte mit ebener, farbiger Oberseite,
+  standardmäßig 100 mm Durchmesser und 3 mm Dicke. Rechteckige Bilder werden
+  zentriert eingepasst; transparente Bereiche erhalten die hellste Motivfarbe.
+- Durchmesser und Dicke sind einstellbar; die gespeicherten Projekte und
+  Wiederherstellungsstände unterstützen die neue Ergebnisart.
+
 ## 0.31.55 – 2026-11-14
 
 - Geglättete Wappenkonturen erhalten ihre Farben aus derselben Reliefstufe.

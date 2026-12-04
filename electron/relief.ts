@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import sharp from "sharp";
 import { orientedDimensions } from "./image-source.js";
+import { prepareMeshForExport } from "./export-mesh.js";
 import { validateGeneratedExportBuffer } from "./export-validation.js";
 import { analyseContourQuality, removeInvalidTriangles, validateMeshGeometry, type ContourQualityReport, type GeometryValidationReport } from "./mesh-quality.js";
 import { resolveReliefPipeline, type ReliefPipelineKind } from "./relief-pipelines.js";
@@ -68,7 +69,7 @@ export type ReliefOptions = {
   profile: "fast" | "balanced" | "fine" | "photo" | "logo";
   smoothing: number;
   detail: number;
-  processingMode: "auto" | "vector" | "wordmark" | "depth" | "height";
+  processingMode: "auto" | "vector" | "wordmark" | "depth" | "height" | "coaster";
   pipelineKind: ReliefPipelineKind;
   includeBackground: boolean;
   nozzleMm: number;
@@ -170,6 +171,15 @@ export async function createRelief(
   onProgress({ phase: "Bild prüfen", detail: "Datei und Abmessungen werden validiert …", progress: 4 });
   const options = validateOptions({ ...safeDefaults, ...requested });
   const pipeline = resolveReliefPipeline(options);
+  const isCoaster = pipeline.kind === "coaster";
+  if (isCoaster) {
+    options.shape = "circle";
+    options.includeBackground = true;
+    options.borderMm = 0;
+    options.borderHeightMm = 0;
+    options.holeDiameterMm = 0;
+    options.curveAngle = 0;
+  }
   // Stabile Qualitätsgrenze pro Pipeline: Ein Wappen darf durch einen alten
   // Projektstand oder einen neuen Aufrufer nie wieder auf die sichtbar
   // gezackte Glättung 1 zurückfallen. Dieser Vertrag liegt bewusst in der
@@ -200,17 +210,22 @@ export async function createRelief(
     }
   }
 
-  const aspect = metadata.height / metadata.width;
+  const aspect = isCoaster ? 1 : metadata.height / metadata.width;
   const isText = pipeline.kind === "text" || options.pipelineKind === "text";
   const gridWidth = isText
     ? Math.max(options.resolution, Math.min(1024, Math.round(options.resolution * 2)))
     : options.resolution;
   const gridHeight = Math.max(isText ? 160 : 16, Math.round(gridWidth * aspect));
+  const backgroundPalette = options.sourceColors.length ? options.sourceColors : options.colors;
+  const coasterBackground = backgroundPalette.reduce((lightest, color) => {
+    const lightness = (value: string) => [1, 3, 5].reduce((sum, offset) => sum + parseInt(value.slice(offset, offset + 2), 16), 0);
+    return lightness(color) > lightness(lightest) ? color : lightest;
+  }, backgroundPalette[0] ?? "#FFFFFF");
   const prepared = sharp(imagePath)
     .rotate()
-    .resize(gridWidth, gridHeight, { fit: "fill" })
+    .resize(gridWidth, gridHeight, { fit: isCoaster ? "contain" : "fill", background: coasterBackground })
     .ensureAlpha();
-  const { data: rgba } = await prepared.clone()
+  const { data: rgba } = await (isCoaster ? prepared.clone().flatten({ background: coasterBackground }).ensureAlpha() : prepared.clone())
     .raw()
     .toBuffer({ resolveWithObject: true });
   onProgress({ phase: "Motiv erkennen", detail: "Konturen, Innenflächen und Hintergrund werden getrennt …", progress: 18 });
@@ -286,7 +301,9 @@ export async function createRelief(
   const profile = profileSettings(options.profile);
   const activeMode = options.outputMode === "stamp" ? "vector" : pipeline.heightMode;
   let rawLevels: number[];
-  if (activeMode === "vector") {
+  if (isCoaster) {
+    rawLevels = Array(gridWidth * gridHeight).fill(0) as number[];
+  } else if (activeMode === "vector") {
     rawLevels = useWordmarkMask && options.includeBackground && wordmarkPixels
       ? wordmarkPixels.map((occupied) => Number(options.invert ? !occupied : occupied))
       : buildVectorLevels(rgba, subjectPixels, gridWidth, gridHeight, options.invert);
@@ -399,7 +416,7 @@ export async function createRelief(
     // Ein freigestelltes Textlogo besitzt keine durchgehende Grundplatte.
     // Deshalb entspricht seine gesamte Körperhöhe exakt der eingestellten
     // Reliefhöhe. Wappen und Text mit Grundplatte behalten Grundplatte + Relief.
-    const flatHeight = (useWordmarkMask || (isText && !options.includeBackground))
+    const flatHeight = isCoaster ? options.baseMm : (useWordmarkMask || (isText && !options.includeBackground))
       ? options.reliefMm
       : options.baseMm + options.reliefMm;
     for (let y = 0; y < gridHeight - 1; y += 1) {
@@ -499,7 +516,7 @@ export async function createRelief(
   // Dreiecksanzahl besitzen.
   planarMesh = removeInvalidTriangles(planarMesh);
   mesh = transformProductMesh(planarMesh, options.widthMm, options.curveAngle, options.mirrorX);
-  const canonicalTriangleMaterials = mappedColorAssignments
+  let canonicalTriangleMaterials = mappedColorAssignments
     ? assignCanonicalTriangleMaterials(
       planarMesh, mappedColorAssignments, gridWidth, gridHeight,
       options.widthMm, heightMm, options.sideColorIndex, emblemCellHeights
@@ -519,6 +536,7 @@ export async function createRelief(
     progress: 70
   });
   const useCanonicalVectorPreview =
+    isCoaster ||
     (pipeline.kind === "emblem" && options.pipelineKind === "emblem") ||
     (pipeline.kind === "text" && options.pipelineKind === "text");
   const emblemPreviewMaterials = useCanonicalVectorPreview
@@ -539,7 +557,7 @@ export async function createRelief(
       steppedLogo, options.processingMode === "vector", options.smoothing,
       steppedCellHeights
     );
-  const preview = transformProductPreview(planarPreview, options.widthMm, options.curveAngle, options.mirrorX);
+  let preview = transformProductPreview(planarPreview, options.widthMm, options.curveAngle, options.mirrorX);
   let printability = analysePrintability(mesh, heights, options, cellMask, gridWidth);
   const layerHeightMm = 0.2;
   const maximumHeight = heights.reduce((maximum, height) => Math.max(maximum, height), 0);
@@ -558,7 +576,7 @@ export async function createRelief(
   await mkdir(outputDirectory, { recursive: true });
   const namingSource = options.sourceName.trim() || basename(imagePath);
   const stem = sanitizeStem(basename(namingSource, extname(namingSource)));
-  const suffix = options.outputMode === "lithophane" ? "lithophan" : options.outputMode === "stamp" ? "stempel" : "relief";
+  const suffix = isCoaster ? "untersetzer" : options.outputMode === "lithophane" ? "lithophan" : options.outputMode === "stamp" ? "stempel" : "relief";
   const stlPath = join(outputDirectory, `${stem}-${suffix}.stl`);
   const threeMfPath = join(outputDirectory, `${stem}-${suffix}.3mf`);
   const coloredMeshes = colorAssignments && !canonicalTriangleMaterials
@@ -579,7 +597,16 @@ export async function createRelief(
   // STL, Vorschau und 3MF verwenden immer dasselbe kanonische Mesh. Farben
   // dürfen keine zusätzlichen oder überlappenden Körper mehr erzeugen.
   const unsanitizedExportMesh = orientMeshLikePreview(mesh, heightMm);
-  const exportMesh = removeInvalidTriangles(unsanitizedExportMesh);
+  const preparedExport = await prepareMeshForExport(removeInvalidTriangles(unsanitizedExportMesh), canonicalTriangleMaterials);
+  const exportMesh = preparedExport.mesh;
+  canonicalTriangleMaterials = preparedExport.materials;
+  if (preparedExport.repaired) {
+    preview = buildCanonicalMeshPreview(
+      orientMeshLikePreview(exportMesh, heightMm), options.widthMm, heightMm,
+      canonicalTriangleMaterials ?? Array(exportMesh.triangles.length).fill(0),
+      canonicalTriangleMaterials ? options.colors : ["#e6f5c9"]
+    );
+  }
   // Qualitätsangaben müssen die tatsächlich gespeicherte Geometrie bewerten.
   // Der Vektorpfad ist erheblich kleiner und glatter als sein internes
   // Raster-Arbeitsmesh; eine Analyse des Rasters würde deshalb weiterhin
@@ -643,8 +670,8 @@ function validateOptions(options: ReliefOptions): ReliefOptions {
   if (!["fast", "balanced", "fine", "photo", "logo"].includes(options.profile)) throw new Error("Unbekanntes Qualitätsprofil.");
   if (options.smoothing < 0 || options.smoothing > 8) throw new Error("Die Glättung muss zwischen 0 und 8 liegen.");
   if (options.detail < 0 || options.detail > 2) throw new Error("Die Detailstärke muss zwischen 0 und 2 liegen.");
-  if (!["auto", "vector", "wordmark", "depth", "height"].includes(options.processingMode)) throw new Error("Unbekannter Verarbeitungsmodus.");
-  if (!["auto", "emblem", "wordmark", "text", "photo", "lithophane"].includes(options.pipelineKind)) throw new Error("Unbekannte Verarbeitungspipeline.");
+  if (!["auto", "vector", "wordmark", "depth", "height", "coaster"].includes(options.processingMode)) throw new Error("Unbekannter Verarbeitungsmodus.");
+  if (!["auto", "emblem", "wordmark", "text", "photo", "lithophane", "coaster"].includes(options.pipelineKind)) throw new Error("Unbekannte Verarbeitungspipeline.");
   if (typeof options.includeBackground !== "boolean") throw new Error("Die Hintergrundeinstellung ist ungültig.");
   if (options.nozzleMm < 0.2 || options.nozzleMm > 1.2) throw new Error("Die Düsengröße muss zwischen 0,2 und 1,2 mm liegen.");
   if (options.minimumFeatureMm < 0 || options.minimumFeatureMm > 4) throw new Error("Die Mindestbreite muss zwischen 0 und 4 mm liegen.");

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock3,
+  Circle,
   Cpu,
   FolderOpen,
   HardDrive,
@@ -107,6 +108,7 @@ export function App() {
   const [smoothing, setSmoothing] = useState(2);
   const [detail, setDetail] = useState(1);
   const [processingMode, setProcessingMode] = useState<ProcessingMode>("auto");
+  const isCoaster = studioTool === "image" && processingMode === "coaster";
   const [includeLogoBackground, setIncludeLogoBackground] = useState(true);
   const optimizeForStandardNozzle = true;
   const reduceTo250kTriangles = true;
@@ -277,7 +279,7 @@ export function App() {
       const textWithBaseplate = studioTool === "text" && includeLogoBackground;
       const effectiveMode = resolveReliefMode(processingMode, file.suggestedProfile);
       const wordmarkWithBackground = (effectiveMode === "wordmark" && (repair || includeLogoBackground)) || textWithBaseplate;
-      const effectiveResolution = wordmarkWithBackground
+      const effectiveResolution = isCoaster ? 320 : wordmarkWithBackground
         // Feine Logo-Schriften enthalten oft Antialias-Rauschen. 512px erkennt
         // dieses Rauschen als echte Mikro-Konturen; 256px liefert sichtbar
         // ruhigere Vektorkonturen und bleibt trotzdem scharf genug für Druck.
@@ -286,11 +288,13 @@ export function App() {
           ? 384
           : repair ? Math.min(384, optimalResolution[profile]) : optimalResolution[profile];
       const automaticSmoothing = automaticSmoothingForMode(effectiveMode);
-      const automaticDetail = effectiveMode === "depth" ? 0.75 : 1;
+      const automaticDetail = isCoaster ? 0 : effectiveMode === "depth" ? 0.75 : 1;
       const pipelineKind: PipelineKind = studioTool === "text"
         ? "text"
         : studioTool === "lithophane"
           ? "lithophane"
+          : isCoaster
+            ? "coaster"
           : effectiveMode === "vector"
             ? "emblem"
             : effectiveMode === "wordmark"
@@ -301,13 +305,13 @@ export function App() {
       const request: Parameters<NonNullable<typeof window.desktop>["createRelief"]>[2] = {
         sourceName: file.name,
         widthMm,
-        baseMm: (studioTool === "lithophane" || textWithBaseplate) ? baseMm : 1.6,
+        baseMm: (isCoaster || studioTool === "lithophane" || textWithBaseplate) ? baseMm : 1.6,
         reliefMm,
         resolution: effectiveResolution,
         invert: false, profile, smoothing: automaticSmoothing, detail: automaticDetail,
         processingMode: effectiveMode,
         pipelineKind,
-        includeBackground: wordmarkWithBackground,
+        includeBackground: isCoaster || wordmarkWithBackground,
         nozzleMm: 0.4,
         minimumFeatureMm: effectiveMode === "wordmark" && includeLogoBackground
           ? 0.3
@@ -317,7 +321,7 @@ export function App() {
         colorMapping: multicolorEnabled ? colorMapping : [],
         sideColorIndex: multicolorEnabled ? sideColorIndex : 0,
         outputMode: studioTool === "lithophane" ? "lithophane" : "relief",
-        shape: (studioTool === "lithophane" || textWithBaseplate) ? productShape : "source",
+        shape: isCoaster ? "circle" : (studioTool === "lithophane" || textWithBaseplate) ? productShape : "source",
         borderMm: textWithBaseplate ? borderMm : (studioTool === "lithophane" ? borderMm : 0),
         borderHeightMm: borderMm > 0 ? reliefMm : 0,
         holeDiameterMm: studioTool === "lithophane" ? holeDiameterMm : 0,
@@ -689,15 +693,20 @@ export function App() {
                   <button className={processingMode === "depth" ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("depth"); setProfile("photo"); }} aria-description={modeTooltips.depth}>
                     <Box /><div><strong>Foto & 3D-Tiefe</strong><span>Lokale KI-Tiefenschätzung</span></div><SettingTooltip text={modeTooltips.depth} />
                   </button>
+                  <button className={isCoaster ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("coaster"); setProfile("logo"); setBaseMm(3); setWidthMm(100); setMulticolorEnabled(true); }} aria-description={modeTooltips.coaster}>
+                    <Circle /><div><strong>Untersetzer</strong><span>Glatte, farbige Oberseite</span></div><SettingTooltip text={modeTooltips.coaster} />
+                  </button>
                 </div>
               </div> : studioTool === "text" ? <div className="text-quality-summary"><Type /><div><strong>Saubere Schriftkonturen automatisch aktiv</strong><span>Die App verwendet die lokale Logo-Engine mit hoher Konturauflösung.</span></div></div> : <div className="text-quality-summary"><Layers3 /><div><strong>Lithophan-Profil automatisch aktiv</strong><span>Dunkle Bildbereiche werden stabiler und lichtundurchlässiger aufgebaut.</span></div></div>}
               <>
                   <div className="parameter-grid essential-parameters">
-                    <NumberField label="BREITE" tooltip={parameterTooltips.width} value={widthMm} unit="mm" min={20} max={300} step={5} setValue={setWidthMm} />
+                    <NumberField label={isCoaster ? "DURCHMESSER" : "BREITE"} tooltip={isCoaster ? "Außendurchmesser des runden Untersetzers." : parameterTooltips.width} value={widthMm} unit="mm" min={20} max={300} step={5} setValue={setWidthMm} />
                     {(studioTool === "lithophane" || (studioTool === "text" && includeLogoBackground)) && (
                       <NumberField label="PLATTENSTÄRKE" tooltip="Stärke der Grundplatte unter dem Schriftzug." value={baseMm} unit="mm" min={0.8} max={10} step={0.2} setValue={setBaseMm} />
                     )}
-                    <NumberField label="RELIEFHÖHE" tooltip={parameterTooltips.relief} value={reliefMm} unit="mm" min={0.5} max={20} step={0.5} setValue={setReliefMm} />
+                    {isCoaster
+                      ? <NumberField label="DICKE" tooltip="Gesamtdicke des Untersetzers. Alle Motivfarben liegen auf derselben ebenen Oberseite." value={baseMm} unit="mm" min={0.8} max={10} step={0.2} setValue={setBaseMm} />
+                      : <NumberField label="RELIEFHÖHE" tooltip={parameterTooltips.relief} value={reliefMm} unit="mm" min={0.5} max={20} step={0.5} setValue={setReliefMm} />}
                   </div>
                   {studioTool === "text" && (
                     <div className="text-baseplate-card" style={{ marginBottom: 12 }}>

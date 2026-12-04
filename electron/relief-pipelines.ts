@@ -1,5 +1,5 @@
-export type ReliefPipelineKind = "auto" | "emblem" | "wordmark" | "text" | "photo" | "lithophane";
-export type ReliefProcessingMode = "auto" | "vector" | "wordmark" | "depth" | "height";
+export type ReliefPipelineKind = "auto" | "emblem" | "wordmark" | "text" | "photo" | "lithophane" | "coaster";
+export type ReliefProcessingMode = "auto" | "vector" | "wordmark" | "depth" | "height" | "coaster";
 
 export type ReliefPipelineContract = {
   kind: Exclude<ReliefPipelineKind, "auto">;
@@ -20,12 +20,14 @@ export function resolveReliefPipeline(input: {
   let kind: Exclude<ReliefPipelineKind, "auto">;
   if (input.pipelineKind !== "auto") kind = input.pipelineKind;
   else if (input.outputMode === "lithophane") kind = "lithophane";
+  else if (input.processingMode === "coaster") kind = "coaster";
   else if (input.processingMode === "wordmark") kind = "wordmark";
   else if (input.processingMode === "vector" && input.profile === "logo") kind = "emblem";
   else if (input.processingMode === "depth" || input.processingMode === "height" || input.profile === "photo") kind = "photo";
   else kind = "emblem";
 
   const contracts: Record<Exclude<ReliefPipelineKind, "auto">, ReliefPipelineContract> = {
+    coaster: { kind: "coaster", heightMode: "height", mask: "full-frame", solidOuterSilhouette: false, preserveThinStrokes: false, flattenMotifSurface: true, minimumSmoothing: 0 },
     // Wappen verwenden ein einziges kanonisches Höhenmesh. Eine zusätzliche
     // starke Vektorring-Glättung darf dessen Kontur nicht mehr verschieben.
     emblem: { kind: "emblem", heightMode: "vector", mask: "subject", solidOuterSilhouette: true, preserveThinStrokes: true, flattenMotifSurface: false, minimumSmoothing: 1 },

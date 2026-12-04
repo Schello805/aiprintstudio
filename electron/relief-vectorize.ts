@@ -3,6 +3,7 @@ import { basename, extname, join } from "node:path";
 import sharp from "sharp";
 import { contours } from "d3-contour";
 import { DOMParser } from "@xmldom/xmldom";
+import { prepareMeshForExport } from "./export-mesh.js";
 import { Color, ExtrudeGeometry, ShapeUtils } from "three";
 import { SVGLoader } from "./vendor/SVGLoader.js";
 import { validateGeneratedExportBuffer } from "./export-validation.js";
@@ -252,12 +253,14 @@ export async function createSvgPathRelief(
   });
   const solid = await buildSvgSolid(normalizedParts);
   const combined = solid.mesh;
-  const exportMesh = orientMeshLikePreview(transformProductMesh(combined, options.widthMm, options.curveAngle, options.mirrorX), heightMm);
+  const transformed = orientMeshLikePreview(transformProductMesh(combined, options.widthMm, options.curveAngle, options.mirrorX), heightMm);
+  if (!validateMeshGeometry(transformed).valid) return null; // Retry the canonical height-field pipeline rather than exporting touching/invalid shells.
+  const preparedExport = await prepareMeshForExport(transformed, solid.materials);
+  const exportMesh = preparedExport.mesh;
   const geometryValidation = validateMeshGeometry(exportMesh);
-  if (!geometryValidation.valid) return null; // Retry the canonical height-field pipeline rather than exporting touching/invalid shells.
   const stlBuffer = encodeBinaryStl(exportMesh, "AI Print Studio SVG Relief");
   const bodyIndex = Math.max(0, Math.min(colors.length - 1, options.sideColorIndex));
-  const triangleMaterials = solid.materials;
+  const triangleMaterials = preparedExport.materials!;
   const surfaceMaterials = exportMesh.triangles.map(([a, b, c], index) =>
     [a, b, c].some(i => exportMesh.vertices[i][2] > 1e-5) &&
     normalOf(exportMesh.vertices[a], exportMesh.vertices[b], exportMesh.vertices[c])[2] > 0.85

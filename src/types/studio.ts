@@ -26,8 +26,8 @@ export type UpdateInfo = Awaited<ReturnType<NonNullable<typeof window.desktop>["
 export type AppMetrics = Awaited<ReturnType<NonNullable<typeof window.desktop>["getAppMetrics"]>>;
 
 export type QualityProfile = "fast" | "balanced" | "fine" | "photo" | "logo";
-export type ProcessingMode = "auto" | "vector" | "wordmark" | "depth" | "height";
-export type PipelineKind = "auto" | "emblem" | "wordmark" | "text" | "photo" | "lithophane";
+export type ProcessingMode = "auto" | "vector" | "wordmark" | "depth" | "height" | "coaster";
+export type PipelineKind = "auto" | "emblem" | "wordmark" | "text" | "photo" | "lithophane" | "coaster";
 
 export type HistoryEntry = {
   id: string;
@@ -79,7 +79,7 @@ export type SettingsStatus = {
   depthModelAvailable: boolean;
 };
 
-export const RELIEF_ENGINE_VERSION = "2026-11-14-height-matched-colors-v4";
+export const RELIEF_ENGINE_VERSION = "2026-12-04-export-precision-coaster-v5";
 
 export const optimalResolution: Record<QualityProfile, number> = {
   fast: 192,
@@ -90,6 +90,7 @@ export const optimalResolution: Record<QualityProfile, number> = {
 };
 
 export const modeTooltips: Record<ProcessingMode, string> = {
+  coaster: "Erzeugt einen runden Untersetzer mit ebener, farbiger Oberseite. Das Logo verändert die Höhe nicht.\nBeispiel: 100 mm Durchmesser und 3 mm Dicke bieten eine glatte Abstellfläche.",
   auto: "Analysiert das Bild und verwendet automatisch die hochwertigste passende Methode.\nBeispiel: Ein Wappen nutzt saubere Flächen, ein Foto die lokale KI-Tiefenschätzung.",
   vector: "Bewahrt geschlossene Innenflächen und ordnet Motivbereichen feste Höhen zu.\nBeispiel: Weiße Felder und Rollen innerhalb eines Wappens bleiben erhalten.",
   wordmark: "Für Logo-Schrift nutzt die App SVG-Pfade. PNG/JPG werden lokal nach SVG vektorisiert, echte SVG-Dateien liefern aber deutlich sauberere Schrift und Konturen.\nBeispiel: Die Innenräume von a, e, d, o und ö bleiben bei echten Pfaden am zuverlässigsten offen.",

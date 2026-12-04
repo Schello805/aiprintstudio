@@ -1,4 +1,4 @@
-export type ReliefProcessingMode = "auto" | "vector" | "wordmark" | "depth" | "height";
+export type ReliefProcessingMode = "auto" | "vector" | "wordmark" | "depth" | "height" | "coaster";
 
 export type ReliefOptimizationVariant = { smoothing: number; detail: number; resolution: number };
 
@@ -25,6 +25,7 @@ export function resolveReliefMode(
 }
 
 export function smoothingCandidates(mode: ReliefProcessingMode): number[] {
+  if (mode === "coaster") return [2];
   // Depth Anything ist der teure Schritt. Ein mehrfacher kompletter
   // Tiefenlauf wäre langsam und bringt für die nachgelagerte Glättung keinen
   // Mehrwert; Kontur- und Höhenverfahren lassen sich dagegen günstig lokal
@@ -35,6 +36,7 @@ export function smoothingCandidates(mode: ReliefProcessingMode): number[] {
 }
 
 export function optimizationVariants(mode: ReliefProcessingMode, resolution: number, detail: number): ReliefOptimizationVariant[] {
+  if (mode === "coaster") return [{ smoothing: 2, detail: 0, resolution }];
   if (mode === "depth") return [{ smoothing: 3, detail, resolution }];
   if (mode === "vector") return [
     // Die Wappen-Kontur ist bereits vektorisiert. Stärkere Ringglättung

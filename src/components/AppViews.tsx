@@ -24,7 +24,7 @@ export function InfoView({ version }: { version: string }) {
       <div className="info-section">
         <div className="info-heading"><span>01</span><div><h3>Die vier Arbeitswege</h3><p>Welcher Teil lokal läuft und wann ein externer Dienst beteiligt ist.</p></div></div>
         <div className="info-flow-grid">
-          <article><ImagePlus /><h4>Bild zu 3D</h4><p>Wappen nutzen Konturen und feste Höhenstufen. Fotos nutzen Helligkeit oder lokale KI-Tiefe. „Logo mit Text“ wertet SVG-Füllpfade aus und vektorisiert Rasterbilder, soweit das Motiv dafür geeignet ist.</p><strong>Vollständig lokal</strong></article>
+          <article><ImagePlus /><h4>Bild zu 3D</h4><p>Wappen nutzen Konturen und Höhenstufen, Fotos Helligkeit oder lokale KI-Tiefe. „Logo mit Text“ nutzt geeignete SVG-Pfade. „Untersetzer“ erzeugt eine runde Platte mit glatter, farbiger Oberseite.</p><strong>Vollständig lokal</strong></article>
           <article><Type /><h4>Schrift zu 3D</h4><p>Die Schrift wird lokal gerendert, konturiert, extrudiert und durch dieselbe Druckbarkeits- und Exportpipeline geführt.</p><strong>Vollständig lokal</strong></article>
           <article><ImagePlus /><h4>Foto zu Lithophan</h4><p>Bildhelligkeit wird in Materialstärke übersetzt. Außenform, Rahmen, Aufhängeloch und Wölbung entstehen gemeinsam mit dem wasserdichten Mesh.</p><strong>Vollständig lokal</strong></article>
           <article><Sparkles /><h4>Prompt zu 3D</h4><p>Nur Beschreibung und bei Änderungen der aktuelle CAD-Bauplan gehen an OpenAI. Die Antwort wird streng validiert; STL und Vorschau erzeugt die App lokal.</p><strong>OpenAI optional</strong></article>
