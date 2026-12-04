@@ -1,0 +1,129 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { basename, extname, join } from "node:path";
+import sharp from "sharp";
+import { contours } from "d3-contour";
+import { getManifold, extractSolidMesh } from "./solid-mesh.js";
+import { buildColorCellAssignments } from "./material-colors.js";
+import { analyseContourQuality, validateMeshGeometry } from "./mesh-quality.js";
+import { prepareMeshForExport } from "./export-mesh.js";
+import { validateGeneratedExportBuffer } from "./export-validation.js";
+import { buildCanonicalMeshPreview, orientMeshLikePreview } from "./relief-meshing.js";
+import { encodeBinaryStl, encodeVolumeThreeMf, estimateMeshVolume, sanitizeStem, type Mesh, type MaterialVolume } from "./relief-export.js";
+import type { ReliefOptions, ReliefProgress, ReliefResult } from "./relief.js";
+
+export const coasterMotifDepthMm = 0.6;
+
+export async function createCoasterRelief(imagePath: string, outputDirectory: string, options: ReliefOptions, onProgress: (progress: ReliefProgress) => void): Promise<ReliefResult> {
+  const colors = options.colors.length ? options.colors : ["#B7F58A"];
+  const sourceColors = options.sourceColors.length === colors.length ? options.sourceColors : colors;
+  const lightness = (color: string) => [1, 3, 5].reduce((sum, offset) => sum + parseInt(color.slice(offset, offset + 2), 16), 0);
+  const backgroundSourceIndex = sourceColors.reduce((best, color, index) => lightness(color) > lightness(sourceColors[best]) ? index : best, 0);
+  const backgroundIndex = options.colorMapping[backgroundSourceIndex] ?? backgroundSourceIndex;
+  const background = sourceColors[backgroundSourceIndex];
+  const resolution = options.resolution, cellColumns = resolution - 1;
+  const motifDepth = Math.min(coasterMotifDepthMm, options.baseMm - 0.2);
+  const motifBottom = options.baseMm - motifDepth;
+  options = { ...options, sideColorIndex: backgroundIndex, shape: "circle", includeBackground: true, borderMm: 0, borderHeightMm: 0, holeDiameterMm: 0, curveAngle: 0 };
+  onProgress({ phase: "Motivfarben lesen", detail: "Hintergrundfarbe und dünne Farbdecklage werden vorbereitet …", progress: 18 });
+  const rgba = await sharp(imagePath).rotate().resize(resolution, resolution, { fit: "contain", background }).flatten({ background }).ensureAlpha().raw().toBuffer();
+  const assignments = buildColorCellAssignments(rgba, Array(cellColumns ** 2).fill(true), resolution, resolution, sourceColors)
+    .map(index => options.colorMapping[index] ?? index);
+  const module = await getManifold();
+  const resources: Array<{ delete: () => void }> = [];
+  const track = <T extends { delete: () => void }>(resource: T): T => { resources.push(resource); return resource; };
+  const readSolid = (solid: InstanceType<typeof module.Manifold>): Mesh => {
+    const native = solid.getMesh();
+    const mesh = extractSolidMesh(native);
+    if (validateMeshGeometry(mesh).valid) return mesh;
+    // getMesh serializes to Float32. Round-trip its explicit topology through
+    // Manifold to collapse faces lost at that precision, then validate again
+    // at the export boundary; never discard individual surface triangles.
+    return extractSolidMesh(track(new module.Manifold(native)).getMesh());
+  };
+  let fullMesh: Mesh;
+  const volumes: MaterialVolume[] = [];
+  try {
+    const circle = track(module.CrossSection.circle(options.widthMm / 2, 256));
+    const outer = track(circle.translate([options.widthMm / 2, options.widthMm / 2]));
+    const full = track(outer.extrude(options.baseMm));
+    fullMesh = extractSolidMesh(full.getMesh());
+    let remaining = outer;
+    const colored: InstanceType<typeof module.Manifold>[] = [];
+    onProgress({ phase: "Farbschichten aufbauen", detail: `Motiv ${motifDepth.toFixed(1).replace(".", ",")} mm tief; darunter durchgehend Hintergrundfarbe …`, progress: 44 });
+    for (let material = 0; material < colors.length; material += 1) {
+      if (material === backgroundIndex) continue;
+      const paddedSize = cellColumns + 2;
+      const mask = Array(paddedSize ** 2).fill(0) as number[];
+      for (let y = 0; y < cellColumns; y += 1) for (let x = 0; x < cellColumns; x += 1) {
+        mask[(y + 1) * paddedSize + x + 1] = Number(assignments[y * cellColumns + x] === material);
+      }
+      const contour = contours().size([paddedSize, paddedSize]).thresholds([0.5])(mask)[0];
+      const polygons = contour.coordinates.flatMap(polygon => polygon.map(ring => ring.map(([x, y]) => [
+        (x - 1) * options.widthMm / cellColumns, (y - 1) * options.widthMm / cellColumns
+      ] as [number, number])));
+      if (!polygons.length) continue;
+      const section = track(new module.CrossSection(polygons, "EvenOdd"));
+      // Separate diagonal pixel contacts by two microns. Without this,
+      // extruded islands can share a vertical edge and form a non-manifold
+      // material volume. The background fills these sub-nozzle separations.
+      const separated = track(section.offset(-0.002, "Round", 2, 8));
+      const visible = track(separated.intersect(remaining));
+      remaining = track(remaining.subtract(visible));
+      if (visible.isEmpty()) continue;
+      const skin = track(visible.extrude(motifDepth));
+      const positioned = track(skin.translate([0, 0, motifBottom]));
+      const stable = track(positioned.setTolerance(0.001));
+      colored.push(stable);
+      volumes.push({ mesh: readSolid(stable), material, name: `Motiv · AMS ${material + 1}` });
+    }
+    const subtracted = colored.length ? track(full.subtract(track(module.Manifold.union(colored)))) : full;
+    const body = track(subtracted.setTolerance(0.001));
+    volumes.unshift({ mesh: readSolid(body), material: backgroundIndex, name: "Hintergrund & Unterbau" });
+  } finally { for (const resource of resources.reverse()) resource.delete(); }
+
+  const exportMesh = (await prepareMeshForExport(orientMeshLikePreview(fullMesh, options.widthMm))).mesh;
+  const exportParts: MaterialVolume[] = [];
+  const previewMesh: Mesh = { vertices: [], triangles: [] }, previewMaterials: number[] = [];
+  for (const volume of volumes) {
+    const mesh = (await prepareMeshForExport(orientMeshLikePreview(volume.mesh, options.widthMm))).mesh;
+    exportParts.push({ ...volume, mesh });
+    const offset = previewMesh.vertices.length;
+    for (const vertex of orientMeshLikePreview(mesh, options.widthMm).vertices) previewMesh.vertices.push(vertex);
+    for (const triangle of mesh.triangles) {
+      previewMesh.triangles.push(triangle.map(index => index + offset) as [number, number, number]);
+      previewMaterials.push(volume.material);
+    }
+  }
+  const preview = buildCanonicalMeshPreview(previewMesh, options.widthMm, options.widthMm, previewMaterials, colors);
+  onProgress({ phase: "Exportieren", detail: "Geschlossene Materialvolumen mit fester Motivtiefe werden als 3MF gespeichert …", progress: 86 });
+  const stl = encodeBinaryStl(exportMesh, "AI Print Studio Coaster");
+  const threeMf = await encodeVolumeThreeMf(exportMesh, exportParts, colors, backgroundIndex);
+  const validations = await Promise.all([validateGeneratedExportBuffer(".stl", stl), validateGeneratedExportBuffer(".3mf", threeMf)]);
+  const errors = validations.flatMap(result => result.errors);
+  if (errors.length) throw new Error(`Der Untersetzer hat die Exportprüfung nicht bestanden: ${errors.join(" ")}`);
+  const geometryValidation = validateMeshGeometry(exportMesh);
+  const volumeCm3 = estimateMeshVolume(exportMesh) / 1000;
+  const triangleCount = Math.max(...validations.map(result => result.triangleCount));
+  const thin = options.baseMm < 1.2;
+  const layerHeightMm = 0.2, layerCount = Math.ceil(options.baseMm / layerHeightMm);
+  const colorChanges = Math.max(0, colors.length - 1) * Math.ceil(motifDepth / layerHeightMm);
+  const stem = sanitizeStem(basename(options.sourceName || imagePath, extname(options.sourceName || imagePath)));
+  const stlPath = join(outputDirectory, `${stem}-untersetzer.stl`), threeMfPath = join(outputDirectory, `${stem}-untersetzer.3mf`);
+  await mkdir(outputDirectory, { recursive: true });
+  await Promise.all([writeFile(stlPath, stl), writeFile(threeMfPath, threeMf)]);
+  const heightmap = await sharp(Buffer.alloc(256 ** 2, 255), { raw: { width: 256, height: 256, channels: 1 } }).png().toBuffer();
+  onProgress({ phase: "Fertig", detail: "Dünne Motivschicht und einfarbiger Unterbau sind geprüft.", progress: 100 });
+  return {
+    stlPath, threeMfPath, vertexCount: previewMesh.vertices.length, triangleCount, widthMm: options.widthMm, heightMm: options.widthMm, options,
+    geometryValidation, contourQuality: analyseContourQuality(exportMesh, options.nozzleMm),
+    printability: { score: thin ? 75 : 100, status: thin ? "warning" : "ready", issues: [thin ? "Untersetzer dünner als 1,2 mm." : "Keine offensichtlichen Druckprobleme erkannt."], estimatedVolumeCm3: volumeCm3, checks: [
+      { label: "Unterbau", status: "ok", detail: `${motifBottom.toFixed(1)} mm in Hintergrundfarbe.` },
+      { label: "Motivtiefe", status: "ok", detail: `${motifDepth.toFixed(1)} mm; ${Math.round(motifDepth / layerHeightMm)} Schichten bei 0,2 mm.` },
+      { label: "Oberseite", status: "ok", detail: "Durchgehend eben." }
+    ] },
+    fileBytes: { stl: stl.length, threeMf: threeMf.length },
+    slicer: { layerHeightMm, layerCount, estimatedMinutes: Math.ceil(volumeCm3 * 1000 / 7.5 / 60 + layerCount * 0.12 + colorChanges * 0.35), filamentMeters: volumeCm3 / (Math.PI * (1.75 / 2) ** 2), materialGrams: volumeCm3 * 1.24, colorChanges },
+    heightmapDataUrl: `data:image/png;base64,${heightmap.toString("base64")}`, preview,
+    colorRegions: sourceColors.map((sourceColor, index) => ({ sourceColor, targetIndex: options.colorMapping[index] ?? index, coveragePercent: assignments.filter(material => material === (options.colorMapping[index] ?? index)).length / assignments.length * 100 }))
+  };
+}

@@ -156,6 +156,18 @@
 - Fehlen Zertifikat oder Notarisierungszugang, wird kein unsicherer offizieller
   Release mehr erzeugt.
 
+## 0.31.57 – 2026-12-04
+
+- Untersetzer erhalten eine echte 0,6-mm-Farbdecklage statt einer alleinigen
+  Oberflächenbemalung. Bei 0,2-mm-Schichten entspricht das drei Motivlagen.
+- Der Körper darunter verwendet durchgehend die Hintergrundfarbe; beim
+  3-mm-Untersetzer sind das 2,4 mm. Die Oberfläche bleibt eben.
+- Geschlossene, nicht überlappende Materialvolumen erhalten eigene
+  Filamentzuordnungen in einem gemeinsamen 3MF-Bauobjekt. Die Farbpalette
+  wird nicht erweitert; die Schichtgrenze ist geometrisch festgelegt.
+- Druckschätzung und Vorschau berücksichtigen die dünne Decklage. Die
+  Oberfläche erklärt Motivtiefe und Hintergrundfarbe.
+
 ## 0.31.56 – 2026-12-04
 
 - „Auf gut Glück“ berücksichtigt beim Export die Float32-Genauigkeit von

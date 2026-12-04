@@ -2,6 +2,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import sharp from "sharp";
 import { orientedDimensions } from "./image-source.js";
+import { buildColorCellAssignments } from "./material-colors.js";
+import { createCoasterRelief } from "./coaster.js";
 import { prepareMeshForExport } from "./export-mesh.js";
 import { validateGeneratedExportBuffer } from "./export-validation.js";
 import { analyseContourQuality, removeInvalidTriangles, validateMeshGeometry, type ContourQualityReport, type GeometryValidationReport } from "./mesh-quality.js";
@@ -171,15 +173,6 @@ export async function createRelief(
   onProgress({ phase: "Bild prüfen", detail: "Datei und Abmessungen werden validiert …", progress: 4 });
   const options = validateOptions({ ...safeDefaults, ...requested });
   const pipeline = resolveReliefPipeline(options);
-  const isCoaster = pipeline.kind === "coaster";
-  if (isCoaster) {
-    options.shape = "circle";
-    options.includeBackground = true;
-    options.borderMm = 0;
-    options.borderHeightMm = 0;
-    options.holeDiameterMm = 0;
-    options.curveAngle = 0;
-  }
   // Stabile Qualitätsgrenze pro Pipeline: Ein Wappen darf durch einen alten
   // Projektstand oder einen neuen Aufrufer nie wieder auf die sichtbar
   // gezackte Glättung 1 zurückfallen. Dieser Vertrag liegt bewusst in der
@@ -188,6 +181,7 @@ export async function createRelief(
   const rawMetadata = await sharp(imagePath).metadata();
   const metadata = { ...rawMetadata, ...orientedDimensions(rawMetadata) };
   if (!metadata.width || !metadata.height) throw new Error("Das Bild besitzt keine gültigen Abmessungen.");
+  if (pipeline.kind === "coaster") return createCoasterRelief(imagePath, outputDirectory, options, onProgress);
   if (metadata.format === "svg" && pipeline.kind === "wordmark") {
     const svgResult = await createSvgPathRelief(imagePath, outputDirectory, options, onProgress);
     if (svgResult) return svgResult;
@@ -210,22 +204,17 @@ export async function createRelief(
     }
   }
 
-  const aspect = isCoaster ? 1 : metadata.height / metadata.width;
+  const aspect = metadata.height / metadata.width;
   const isText = pipeline.kind === "text" || options.pipelineKind === "text";
   const gridWidth = isText
     ? Math.max(options.resolution, Math.min(1024, Math.round(options.resolution * 2)))
     : options.resolution;
   const gridHeight = Math.max(isText ? 160 : 16, Math.round(gridWidth * aspect));
-  const backgroundPalette = options.sourceColors.length ? options.sourceColors : options.colors;
-  const coasterBackground = backgroundPalette.reduce((lightest, color) => {
-    const lightness = (value: string) => [1, 3, 5].reduce((sum, offset) => sum + parseInt(value.slice(offset, offset + 2), 16), 0);
-    return lightness(color) > lightness(lightest) ? color : lightest;
-  }, backgroundPalette[0] ?? "#FFFFFF");
   const prepared = sharp(imagePath)
     .rotate()
-    .resize(gridWidth, gridHeight, { fit: isCoaster ? "contain" : "fill", background: coasterBackground })
+    .resize(gridWidth, gridHeight, { fit: "fill" })
     .ensureAlpha();
-  const { data: rgba } = await (isCoaster ? prepared.clone().flatten({ background: coasterBackground }).ensureAlpha() : prepared.clone())
+  const { data: rgba } = await prepared.clone()
     .raw()
     .toBuffer({ resolveWithObject: true });
   onProgress({ phase: "Motiv erkennen", detail: "Konturen, Innenflächen und Hintergrund werden getrennt …", progress: 18 });
@@ -301,9 +290,7 @@ export async function createRelief(
   const profile = profileSettings(options.profile);
   const activeMode = options.outputMode === "stamp" ? "vector" : pipeline.heightMode;
   let rawLevels: number[];
-  if (isCoaster) {
-    rawLevels = Array(gridWidth * gridHeight).fill(0) as number[];
-  } else if (activeMode === "vector") {
+  if (activeMode === "vector") {
     rawLevels = useWordmarkMask && options.includeBackground && wordmarkPixels
       ? wordmarkPixels.map((occupied) => Number(options.invert ? !occupied : occupied))
       : buildVectorLevels(rgba, subjectPixels, gridWidth, gridHeight, options.invert);
@@ -416,7 +403,7 @@ export async function createRelief(
     // Ein freigestelltes Textlogo besitzt keine durchgehende Grundplatte.
     // Deshalb entspricht seine gesamte Körperhöhe exakt der eingestellten
     // Reliefhöhe. Wappen und Text mit Grundplatte behalten Grundplatte + Relief.
-    const flatHeight = isCoaster ? options.baseMm : (useWordmarkMask || (isText && !options.includeBackground))
+    const flatHeight = (useWordmarkMask || (isText && !options.includeBackground))
       ? options.reliefMm
       : options.baseMm + options.reliefMm;
     for (let y = 0; y < gridHeight - 1; y += 1) {
@@ -536,7 +523,6 @@ export async function createRelief(
     progress: 70
   });
   const useCanonicalVectorPreview =
-    isCoaster ||
     (pipeline.kind === "emblem" && options.pipelineKind === "emblem") ||
     (pipeline.kind === "text" && options.pipelineKind === "text");
   const emblemPreviewMaterials = useCanonicalVectorPreview
@@ -576,7 +562,7 @@ export async function createRelief(
   await mkdir(outputDirectory, { recursive: true });
   const namingSource = options.sourceName.trim() || basename(imagePath);
   const stem = sanitizeStem(basename(namingSource, extname(namingSource)));
-  const suffix = isCoaster ? "untersetzer" : options.outputMode === "lithophane" ? "lithophan" : options.outputMode === "stamp" ? "stempel" : "relief";
+  const suffix = options.outputMode === "lithophane" ? "lithophan" : options.outputMode === "stamp" ? "stempel" : "relief";
   const stlPath = join(outputDirectory, `${stem}-${suffix}.stl`);
   const threeMfPath = join(outputDirectory, `${stem}-${suffix}.3mf`);
   const coloredMeshes = colorAssignments && !canonicalTriangleMaterials
@@ -1051,78 +1037,6 @@ function countNarrowCells(mask: boolean[], width: number): number {
     if (!horizontal || !vertical) count += 1;
   }
   return count;
-}
-
-function parseHexColor(color: string): readonly [number, number, number] {
-  return [
-    Number.parseInt(color.slice(1, 3), 16),
-    Number.parseInt(color.slice(3, 5), 16),
-    Number.parseInt(color.slice(5, 7), 16)
-  ];
-}
-
-function buildColorCellAssignments(
-  rgba: Buffer,
-  cellMask: boolean[],
-  width: number,
-  height: number,
-  colors: string[],
-  subjectPixels?: boolean[],
-  surfaceHeights?: { pixels: number[]; cells: number[] }
-): number[] {
-  const palette = colors.map((color) => {
-    const [r, g, b] = parseHexColor(color);
-    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
-    return [r, g, b, chroma] as const;
-  });
-  const nearestPaletteIndex = (red: number, green: number, blue: number) => {
-    const chroma = Math.max(red, green, blue) - Math.min(red, green, blue);
-    let best = 0;
-    let bestDistance = Number.POSITIVE_INFINITY;
-    palette.forEach(([r, g, b, pc], index) => {
-      const distance = (red - r) ** 2 + (green - g) ** 2 + (blue - b) ** 2 + (chroma - pc) ** 2 * 1.5;
-      if (distance < bestDistance) {
-        best = index;
-        bestDistance = distance;
-      }
-    });
-    return { index: best, distance: bestDistance };
-  };
-  return Array.from({ length: (width - 1) * (height - 1) }, (_, cell) => {
-    if (!cellMask[cell]) return -1;
-    const x = cell % (width - 1), y = Math.floor(cell / (width - 1));
-    const pixel = y * width + x;
-    const corners = [pixel, pixel + 1, pixel + width, pixel + width + 1];
-    const motifSamples = subjectPixels ? corners.filter((sample) => subjectPixels[sample]) : corners;
-    // Bei freigestellten Wortmarken dürfen weiße Hintergrundpixel nicht in
-    // die Buchstabenfarbe einfließen. Gerade bei dünnen Schriften bestand
-    // eine Zelle sonst überwiegend aus Hintergrund und wurde als Weiß exportiert.
-    const samples = motifSamples.length ? motifSamples : corners;
-    const votes = new Float64Array(palette.length);
-    for (const sample of samples) {
-      const alpha = rgba[sample * 4 + 3] / 255;
-      if (alpha <= 0) continue;
-      if (surfaceHeights) {
-        const top = Math.round(surfaceHeights.pixels[sample] / 0.2) * 0.2;
-        if (Math.abs(top - surfaceHeights.cells[cell]) > 0.05) continue;
-      }
-      const match = nearestPaletteIndex(rgba[sample * 4], rgba[sample * 4 + 1], rgba[sample * 4 + 2]);
-      // Mixed antialias pixels are poor color evidence. For a layered
-      // emblem, leave these cells unassigned so the canonical face can use
-      // a nearby solid color from the same height band instead.
-      if (surfaceHeights && match.distance > 3 * 64 ** 2) continue;
-      votes[match.index] += alpha;
-    }
-    let best = 0;
-    let bestVote = -1;
-    for (let index = 0; index < votes.length; index += 1) {
-      if (votes[index] > bestVote) {
-        bestVote = votes[index];
-        best = index;
-      }
-    }
-    return surfaceHeights && bestVote <= 0 ? -1 : best;
-  });
 }
 
 function enforceUniformEdgeColor(

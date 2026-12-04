@@ -5,6 +5,26 @@ export type Vec3 = readonly [number, number, number];
 export type Triangle = readonly [number, number, number];
 export type Mesh = { vertices: Vec3[]; triangles: Triangle[] };
 export type ColoredMesh = { mesh: Mesh; color: string; name: string };
+export type MaterialVolume = { mesh: Mesh; material: number; name: string };
+
+/** Closed material volumes, rather than surface paint with slicer-defined depth. */
+export async function encodeVolumeThreeMf(mesh: Mesh, parts: MaterialVolume[], colors: string[], backgroundIndex: number): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(await encodeThreeMf(mesh, undefined, mesh.triangles.map(() => backgroundIndex), colors, backgroundIndex));
+  const palette = colors.filter((color, index) => colors.findIndex(other => other.toUpperCase() === color.toUpperCase()) === index);
+  const materialIndex = (index: number) => palette.findIndex(color => color.toUpperCase() === colors[index].toUpperCase());
+  const objects = parts.map((part, index) => {
+    const material = materialIndex(part.material);
+    const vertices = part.mesh.vertices.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join("");
+    const triangles = part.mesh.triangles.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}" pid="2" p1="${material}"/>`).join("");
+    return `<object id="${index + 4}" type="model" name="${escapeXml(part.name)}" pid="2" pindex="${material}"><mesh><vertices>${vertices}</vertices><triangles>${triangles}</triangles></mesh></object>`;
+  }).join("");
+  const assembly = `<object id="3" type="model" name="Untersetzer"><components>${parts.map((_, index) => `<component objectid="${index + 4}"/>`).join("")}</components></object>`;
+  const model = await zip.file("3D/3dmodel.model")!.async("string");
+  zip.file("3D/3dmodel.model", model.replace(/<object id="3"[^>]*>[\s\S]*?<\/object>/, objects + assembly));
+  zip.file("Metadata/model_settings.config", `<?xml version="1.0" encoding="UTF-8"?>
+<config><object id="3"><metadata key="name" value="Untersetzer"/><metadata key="extruder" value="${materialIndex(backgroundIndex) + 1}"/>${parts.map((part, index) => `<part id="${index + 4}" subtype="normal_part"><metadata key="name" value="${escapeXml(part.name)}"/><metadata key="extruder" value="${materialIndex(part.material) + 1}"/></part>`).join("")}</object><plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value="Untersetzer"/><metadata key="locked" value="false"/><model_instance><metadata key="object_id" value="3"/><metadata key="instance_id" value="0"/><metadata key="identify_id" value="1"/></model_instance></plate></config>`);
+  return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE", compressionOptions: { level: 6 } });
+}
 
 export function encodeBinaryStl(mesh: Mesh, title: string): Buffer {
   const buffer = Buffer.alloc(84 + mesh.triangles.length * 50);

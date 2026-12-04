@@ -36,6 +36,7 @@ import {
 import appLogoMark from "../build/icon-mark-v2.png";
 import {
   darkestColorIndex,
+  lightestColorIndex,
   detectPalette,
   formatStorage,
   isExcellentReliefResult,
@@ -122,6 +123,7 @@ export function App() {
   const [colors, setColors] = useState(["#111827", "#F5F5F4", "#22C55E", "#F59E0B"]);
   const [colorMapping, setColorMapping] = useState([0, 1, 2, 3]);
   const [sideColorIndex, setSideColorIndex] = useState(0);
+  const bodyColorIndex = isCoaster ? (colorMapping[lightestColorIndex(sourceColors.length ? sourceColors : colors)] ?? 0) : sideColorIndex;
   const [textDialogOpen, setTextDialogOpen] = useState(false);
   const [ai3dDialogOpen, setAi3dDialogOpen] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>(() => {
@@ -319,7 +321,7 @@ export function App() {
         sourceColors: multicolorEnabled ? sourceColors : [],
         colors: multicolorEnabled ? colors : [],
         colorMapping: multicolorEnabled ? colorMapping : [],
-        sideColorIndex: multicolorEnabled ? sideColorIndex : 0,
+        sideColorIndex: multicolorEnabled ? bodyColorIndex : 0,
         outputMode: studioTool === "lithophane" ? "lithophane" : "relief",
         shape: isCoaster ? "circle" : (studioTool === "lithophane" || textWithBaseplate) ? productShape : "source",
         borderMm: textWithBaseplate ? borderMm : (studioTool === "lithophane" ? borderMm : 0),
@@ -708,6 +710,7 @@ export function App() {
                       ? <NumberField label="DICKE" tooltip="Gesamtdicke des Untersetzers. Alle Motivfarben liegen auf derselben ebenen Oberseite." value={baseMm} unit="mm" min={0.8} max={10} step={0.2} setValue={setBaseMm} />
                       : <NumberField label="RELIEFHÖHE" tooltip={parameterTooltips.relief} value={reliefMm} unit="mm" min={0.5} max={20} step={0.5} setValue={setReliefMm} />}
                   </div>
+                  {isCoaster && <p className="notice">Motiv nur {Math.min(0.6, baseMm - 0.2).toFixed(1).replace(".", ",")} mm tief · darunter durchgehend Hintergrundfarbe. Bei 0,2 mm Schichthöhe entspricht das bis zu drei Motivschichten.</p>}
                   {studioTool === "text" && (
                     <div className="text-baseplate-card" style={{ marginBottom: 12 }}>
                       <button
@@ -792,15 +795,15 @@ export function App() {
                     {multicolorEnabled && (
                       <div className="color-setup">
                         <div className="automatic-color-heading">
-                          <div><strong>Farben automatisch erkannt</strong><span>{colorCount} Druckfarben · dunklste Farbe automatisch für Seiten und Tragkörper</span></div>
-                          <SettingTooltip text={"Die App erkennt Farbanzahl, Motivfarben und die geeignete dunkle Farbe für Seiten und Tragkörper automatisch. Eine manuelle Korrektur ist nicht nötig.\nBeispiel: Rot, Weiß, Schwarz und Gelb werden direkt passenden 3MF-Materialien zugeordnet."} />
+                          <div><strong>Farben automatisch erkannt</strong><span>{colorCount} Druckfarben · {isCoaster ? "Hintergrundfarbe für Seiten und Unterbau" : "dunklste Farbe automatisch für Seiten und Tragkörper"}</span></div>
+                          <SettingTooltip text={isCoaster ? "Das Motiv liegt nur in der dünnen Decklage. Die hellste Motivfarbe bildet den Hintergrund und den einfarbigen Körper darunter." : "Die App erkennt Farbanzahl, Motivfarben und die geeignete dunkle Farbe für Seiten und Tragkörper automatisch. Eine manuelle Korrektur ist nicht nötig.\nBeispiel: Rot, Weiß, Schwarz und Gelb werden direkt passenden 3MF-Materialien zugeordnet."} />
                         </div>
                         <div className="color-swatches read-only" aria-label="Automatisch erkannte Druckfarben">
                           {colors.map((color, index) => (
                             <div className="color-swatch" key={index}>
                               <span className="detected-color" style={{ background: color }} />
                               <span><strong>AMS {index + 1}</strong><small>{sourceColors[index]} → {color}</small></span>
-                              {index === sideColorIndex && <small className="carrier-badge">Seiten</small>}
+                              {index === bodyColorIndex && <small className="carrier-badge">{isCoaster ? "Hintergrund" : "Seiten"}</small>}
                             </div>
                           ))}
                         </div>

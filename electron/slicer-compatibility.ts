@@ -37,13 +37,13 @@ export async function inspectSlicerCompatibility(
         && bounds.minimumZ >= -0.001,
       detail: `${bounds.width.toFixed(2)} × ${bounds.height.toFixed(2)} mm; Unterseite Z=${bounds.minimumZ.toFixed(3)} mm.`
     },
-    assembly: { label: "Zusammengehöriges Modell", passed: itemCount === 1 && (expected.colorCount < 2 || componentCount >= expected.colorCount || triangleMaterials >= expected.colorCount), detail: `${itemCount} Build-Objekt, ${triangleMaterials} direkt zugewiesene Materialien.` },
+    assembly: { label: "Zusammengehöriges Modell", passed: itemCount === 1 && (expected.colorCount < 2 || componentCount > 0 || triangleMaterials >= expected.colorCount), detail: `${itemCount} Build-Objekt, ${componentCount} Materialkomponenten, ${triangleMaterials} direkt zugewiesene Materialien.` },
     colors: { label: "Materialfarben", passed: expected.colorCount < 2 || materialCount >= expected.colorCount, detail: `${materialCount} eingebettete 3MF-Materialfarben.` },
     filamentMapping: {
       label: "Filamentzuordnung",
-      passed: /<part\b[^>]*id="3"[^>]*subtype="normal_part"/.test(metadata)
+      passed: /<part\b[^>]*id="\d+"[^>]*subtype="normal_part"/.test(metadata)
         && /filament_colour/.test(projectSettings)
-        && /paint_color="/.test(model),
+        && (/paint_color="/.test(model) || (componentCount > 0 && /key="extruder" value="[1-9]\d*"/.test(metadata))),
       detail: "Mesh-Part, Filamentpalette und Oberflächenfarbmarkierungen sind vorhanden."
     }
   };

@@ -79,7 +79,7 @@ export type SettingsStatus = {
   depthModelAvailable: boolean;
 };
 
-export const RELIEF_ENGINE_VERSION = "2026-12-04-export-precision-coaster-v5";
+export const RELIEF_ENGINE_VERSION = "2026-12-04-layered-coaster-v6";
 
 export const optimalResolution: Record<QualityProfile, number> = {
   fast: 192,
@@ -90,7 +90,7 @@ export const optimalResolution: Record<QualityProfile, number> = {
 };
 
 export const modeTooltips: Record<ProcessingMode, string> = {
-  coaster: "Erzeugt einen runden Untersetzer mit ebener, farbiger Oberseite. Das Logo verändert die Höhe nicht.\nBeispiel: 100 mm Durchmesser und 3 mm Dicke bieten eine glatte Abstellfläche.",
+  coaster: "Erzeugt einen runden Untersetzer mit ebener Oberseite. Das Motiv liegt nur in den oberen 0,6 mm; der Körper darunter hat die Hintergrundfarbe.\nBei 0,2 mm Schichthöhe sind das drei Motivschichten.",
   auto: "Analysiert das Bild und verwendet automatisch die hochwertigste passende Methode.\nBeispiel: Ein Wappen nutzt saubere Flächen, ein Foto die lokale KI-Tiefenschätzung.",
   vector: "Bewahrt geschlossene Innenflächen und ordnet Motivbereichen feste Höhen zu.\nBeispiel: Weiße Felder und Rollen innerhalb eines Wappens bleiben erhalten.",
   wordmark: "Für Logo-Schrift nutzt die App SVG-Pfade. PNG/JPG werden lokal nach SVG vektorisiert, echte SVG-Dateien liefern aber deutlich sauberere Schrift und Konturen.\nBeispiel: Die Innenräume von a, e, d, o und ö bleiben bei echten Pfaden am zuverlässigsten offen.",
@@ -168,4 +168,9 @@ export function darkestColorIndex(colors: string[]): number {
     if (luminance < darkestLuminance) { darkest = index; darkestLuminance = luminance; }
   });
   return darkest;
+}
+
+export function lightestColorIndex(colors: string[]): number {
+  const sum = (color: string) => [1, 3, 5].reduce((total, offset) => total + Number.parseInt(color.slice(offset, offset + 2), 16), 0);
+  return colors.reduce((best, color, index) => sum(color) > sum(colors[best]) ? index : best, 0);
 }

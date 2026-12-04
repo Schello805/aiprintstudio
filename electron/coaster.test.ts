@@ -6,6 +6,8 @@ import { expect, it } from "vitest";
 import { createRelief } from "./relief";
 import { validateIpcReliefOptions } from "./ipc-validation";
 import { validateGeneratedExportBuffer } from "./export-validation";
+import { estimateMeshVolume, type Mesh } from "./relief-export";
+import { inspectSlicerCompatibility } from "./slicer-compatibility";
 
 it("creates a round, flat colored coaster without stretching a rectangular logo", async () => {
   const directory = await mkdtemp(join(tmpdir(), "flat-coaster-"));
@@ -21,8 +23,9 @@ it("creates a round, flat colored coaster without stretching a rectangular logo"
     expect(result.heightMm).toBe(100);
     expect(result.geometryValidation.valid).toBe(true);
     expect(result.geometryValidation.stats.connectedComponents).toBe(1);
-    const heights = new Set(result.preview.positions.filter((_, index) => index % 3 === 1));
-    expect([...heights].sort()).toEqual([0, 3]);
+    const heights = new Set(result.preview.positions.filter((_, index) => index % 3 === 1).map(z => Number(z.toFixed(3))));
+    expect([...heights].sort()).toEqual([0, 2.4, 3]);
+    expect(result.options.sideColorIndex).toBe(2); // White background, irrespective of the old side-color slot.
     const red = result.preview.colorParts.find(part => part.color === "#FF0000")!;
     expect(red.indices.length).toBeGreaterThan(0);
     const points = red.indices.map(vertex => [result.preview.positions[vertex * 3], result.preview.positions[vertex * 3 + 2]]);
@@ -34,6 +37,51 @@ it("creates a round, flat colored coaster without stretching a rectangular logo"
     expect((await validateGeneratedExportBuffer(".3mf", threeMf)).valid).toBe(true);
     const archive = await JSZip.loadAsync(threeMf);
     expect(JSON.parse(await archive.file("Metadata/project_settings.config")!.async("string")).filament_colour).toEqual(palette);
+    const model = await archive.file("3D/3dmodel.model")!.async("string");
+    const metadata = await archive.file("Metadata/model_settings.config")!.async("string");
+    expect(model).not.toContain("paint_color");
+    expect(model.match(/<item\b/g)).toHaveLength(1);
+    let combinedVolume = 0, coloredVolumes = 0;
+    for (const [object] of model.matchAll(/<object\b[^>]*>[\s\S]*?<\/object>/g)) {
+      if (!object.includes("<mesh>")) continue;
+      const material = Number(object.match(/pindex="(\d+)"/)![1]);
+      const id = object.match(/id="(\d+)"/)![1];
+      const vertices = [...object.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g)].map(m => m.slice(1).map(Number) as [number, number, number]);
+      const triangles = [...object.matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"/g)].map(m => m.slice(1).map(Number) as [number, number, number]);
+      const mesh: Mesh = { vertices, triangles };
+      combinedVolume += estimateMeshVolume(mesh);
+      if (material !== 2) {
+        coloredVolumes++;
+        expect(Math.min(...vertices.map(v => v[2]))).toBeCloseTo(2.4, 5);
+        expect(Math.max(...vertices.map(v => v[2]))).toBeCloseTo(3, 5);
+      } else expect(Math.min(...vertices.map(v => v[2]))).toBe(0);
+      expect(metadata).toContain(`<part id="${id}" subtype="normal_part">`);
+      expect(metadata).toContain(`key="extruder" value="${material + 1}"`);
+    }
+    expect(coloredVolumes).toBe(2);
+    expect(combinedVolume).toBeCloseTo(result.printability.estimatedVolumeCm3 * 1000, 1);
+    expect(result.slicer.colorChanges).toBe(9);
+    expect((await inspectSlicerCompatibility(stl, threeMf, { widthMm: 100, heightMm: 100, colorCount: 4 })).every(report => report.compatible)).toBe(true);
     expect(result.threeMfPath).toContain("untersetzer.3mf");
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it("keeps diagonal color islands closed and fills their separations with background", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "coaster-islands-"));
+  try {
+    const source = join(directory, "islands.svg");
+    const cells = Array.from({ length: 64 }, (_, index) => {
+      const x = index % 8, y = Math.floor(index / 8);
+      return (x + y) % 2 ? "" : `<rect x="${8 + x * 6}" y="${8 + y * 6}" width="6" height="6" fill="${index % 3 ? "#ff0000" : "#ff8080"}"/>`;
+    }).join("");
+    await writeFile(source, `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">${cells}</svg>`);
+    const result = await createRelief(source, directory, {
+      pipelineKind: "coaster", processingMode: "coaster", resolution: 64, widthMm: 100, baseMm: 3,
+      sourceColors: ["#ffffff", "#ff0000", "#ff8080"], colors: ["#ffffff", "#ff0000", "#ff8080"], colorMapping: [0, 1, 2]
+    });
+    const data = await readFile(result.threeMfPath);
+    expect((await validateGeneratedExportBuffer(".3mf", data)).valid).toBe(true);
+    expect(result.geometryValidation.stats.boundaryEdges).toBe(0);
+    expect(result.geometryValidation.stats.nonManifoldEdges).toBe(0);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
