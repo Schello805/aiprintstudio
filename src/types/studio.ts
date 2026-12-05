@@ -79,7 +79,7 @@ export type SettingsStatus = {
   depthModelAvailable: boolean;
 };
 
-export const RELIEF_ENGINE_VERSION = "2026-12-04-layered-coaster-v6";
+export const RELIEF_ENGINE_VERSION = "2026-12-05-coaster-rim-v7";
 
 export const optimalResolution: Record<QualityProfile, number> = {
   fast: 192,

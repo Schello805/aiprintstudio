@@ -85,3 +85,33 @@ it("keeps diagonal color islands closed and fills their separations with backgro
     expect(result.geometryValidation.stats.nonManifoldEdges).toBe(0);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+it("keeps the carrier closed when motif colors cross the circular rim", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "coaster-rim-"));
+  try {
+    const source = join(directory, "rim.svg");
+    await writeFile(source, '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#ff0000"/><path d="M0 39L100 61L100 67L0 45Z" fill="#ff5555"/><path d="M39 0L61 100L67 100L45 0Z" fill="#ffb1b1"/><circle cx="50" cy="50" r="10" fill="#fffefe"/></svg>');
+    const palette = ["#FF0000", "#FFFEFE", "#FFB1B1", "#FF5555"];
+    const result = await createRelief(source, directory, {
+      pipelineKind: "coaster", processingMode: "coaster", resolution: 320, widthMm: 100, baseMm: 3,
+      sourceColors: palette, colors: palette, colorMapping: [0, 1, 2, 3]
+    });
+    const data = await readFile(result.threeMfPath);
+    const validation = await validateGeneratedExportBuffer(".3mf", data);
+    expect(validation.valid).toBe(true);
+    const archive = await JSZip.loadAsync(data);
+    const model = await archive.file("3D/3dmodel.model")!.async("string");
+    let coloredVolumes = 0;
+    for (const [object] of model.matchAll(/<object\b[^>]*>[\s\S]*?<\/object>/g)) {
+      if (!object.includes("<mesh>") || object.includes('pindex="1"')) continue;
+      coloredVolumes++;
+      const vertices = [...object.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g)].map(m => m.slice(1).map(Number));
+      // The background wall must remain continuous around the pocket floors.
+      expect(Math.max(...vertices.map(([x, y]) => Math.hypot(x - 50, y - 50)))).toBeLessThan(49.998);
+      expect(Math.min(...vertices.map(v => v[2]))).toBeCloseTo(2.4, 5);
+      expect(Math.max(...vertices.map(v => v[2]))).toBeCloseTo(3, 5);
+    }
+    expect(coloredVolumes).toBe(3);
+    expect(JSON.parse(await archive.file("Metadata/project_settings.config")!.async("string")).filament_colour).toEqual(palette);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});

@@ -156,6 +156,16 @@
 - Fehlen Zertifikat oder Notarisierungszugang, wird kein unsicherer offizieller
   Release mehr erzeugt.
 
+## 0.31.58 – 2026-12-05
+
+- Farbflächen an der kreisförmigen Untersetzerkante lassen eine 0,004 mm
+  schmale Hintergrundwand stehen. So entstehen am Boden der Farbtaschen
+  keine mehrfach belegten Kanten durch Rundungsfehler.
+- Die Exportprüfung bleibt unverändert aktiv. Ein Regressionstest prüft
+  mehrfarbige Motive, die den runden Außenrand kreuzen.
+- Motivtiefe (0,6 mm), ebene Oberfläche, Gesamtdicke und Farbpalette bleiben
+  erhalten. Gespeicherte Vorschauen werden mit der korrigierten Engine neu erstellt.
+
 ## 0.31.57 – 2026-12-04
 
 - Untersetzer erhalten eine echte 0,6-mm-Farbdecklage statt einer alleinigen

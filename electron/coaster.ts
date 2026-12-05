@@ -47,7 +47,11 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
     const outer = track(circle.translate([options.widthMm / 2, options.widthMm / 2]));
     const full = track(outer.extrude(options.baseMm));
     fullMesh = extractSolidMesh(full.getMesh());
-    let remaining = outer;
+    // Keep colored pockets clear of the outer wall. A pocket ending exactly
+    // on a circle segment can create a zero-width junction at its floor after
+    // CSG/Float32 rounding. This four-micron background margin stays far below
+    // the nozzle width while keeping the carrier's outer wall continuous.
+    let remaining = track(outer.offset(-0.004));
     const colored: InstanceType<typeof module.Manifold>[] = [];
     onProgress({ phase: "Farbschichten aufbauen", detail: `Motiv ${motifDepth.toFixed(1).replace(".", ",")} mm tief; darunter durchgehend Hintergrundfarbe …`, progress: 44 });
     for (let material = 0; material < colors.length; material += 1) {
