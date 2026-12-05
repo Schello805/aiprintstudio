@@ -2,11 +2,17 @@ import { Save } from "lucide-react";
 import { useState } from "react";
 import { SettingTooltip } from "../SettingTooltip";
 
-export function SaveExportButton({ path, label }: { path: string; label: string }) {
+type SaveExportButtonProps = { path: string; label: string; disabled?: boolean; variant?: "primary" | "secondary" };
+
+export function SaveExportButton(props: SaveExportButtonProps) {
+  return <SaveExportAction key={props.path} {...props} />;
+}
+
+function SaveExportAction({ path, label, disabled = false, variant = "secondary" }: SaveExportButtonProps) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<"idle" | "saved" | "error">("idle");
   const save = async () => {
-    if (!window.desktop || busy) return;
+    if (!window.desktop || busy || disabled) return;
     setBusy(true);
     setStatus("idle");
     try {
@@ -20,13 +26,13 @@ export function SaveExportButton({ path, label }: { path: string; label: string 
   };
   return (
     <button
-      className={`secondary-button export-save-button ${status}`}
+      className={`${variant === "primary" ? "primary-button" : "secondary-button"} export-save-button ${status}`}
       onClick={() => void save()}
-      disabled={busy}
-      title={status === "saved" ? "Gespeichert – erneut klicken, um einen anderen Speicherort zu wählen." : undefined}
+      disabled={busy || disabled}
+      title={disabled ? "Modell zuerst aktualisieren, damit die Datei zu deinen Einstellungen passt." : status === "saved" ? "Gespeichert – erneut klicken, um einen anderen Speicherort zu wählen." : undefined}
     >
       <Save size={14} />
-      {busy ? "Speichern …" : status === "saved" ? `${label} gespeichert` : status === "error" ? "Erneut versuchen" : label}
+      {busy ? "Speichern …" : status === "saved" ? `${label.replace(" speichern", "")} gespeichert` : status === "error" ? "Erneut versuchen" : label}
     </button>
   );
 }
@@ -50,6 +56,7 @@ export function NumberField({
   step: number;
   setValue: (value: number) => void;
 }) {
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className="number-field has-tooltip">
       <span>{label}</span>
@@ -57,11 +64,24 @@ export function NumberField({
         <input
           type="number"
           aria-description={tooltip}
-          value={value}
+          value={draft ?? value}
           min={min}
           max={max}
           step={step}
-          onChange={(event) => setValue(Math.max(min, Math.min(max, Number(event.target.value))))}
+          onFocus={() => setDraft(String(value))}
+          onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+          onChange={(event) => {
+            const text = event.target.value;
+            setDraft(text);
+            const parsed = Number(text);
+            if (text.trim() && Number.isFinite(parsed) && parsed >= min && parsed <= max) setValue(parsed);
+          }}
+          onBlur={(event) => {
+            const text = event.target.value;
+            const parsed = Number(text);
+            if (text.trim() && Number.isFinite(parsed)) setValue(Math.max(min, Math.min(max, parsed)));
+            setDraft(null);
+          }}
         />
         {unit && <small>{unit}</small>}
       </div>

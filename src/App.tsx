@@ -58,6 +58,8 @@ import {
   type UpdateInfo,
   type View
 } from "./types/studio";
+import { WorkflowSteps } from "./components/WorkflowSteps";
+import { deriveStudioWorkflow } from "./domain/studio-workflow";
 import { NumberField } from "./components/CommonControls";
 import {
   ReliefLoadingPreview,
@@ -93,6 +95,8 @@ export function App() {
   const [sourcePreviewMode, setSourcePreviewMode] = useState<"original" | "heightmap">("original");
   const [fileError, setFileError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [palettePending, setPalettePending] = useState(false);
+  const [generatedInputKey, setGeneratedInputKey] = useState<string | null>(null);
   const [reliefProgress, setReliefProgress] = useState({ phase: "Vorbereiten", detail: "Die lokale 3D-Engine wird gestartet …", progress: 0 });
   const activeReliefJob = useRef<string | null>(null);
   const reliefProgressWindow = useRef({ start: 1, end: 96 });
@@ -133,6 +137,20 @@ export function App() {
     catch { return []; }
   });
 
+  const modelInputKey = JSON.stringify({
+    source: file?.path, studioTool, widthMm, coasterHeightMm, baseMm, reliefMm,
+    profile, processingMode, includeLogoBackground, productShape, coasterShape,
+    borderMm, holeDiameterMm, curveAngle, multicolorEnabled, sourceColors, colors,
+    colorMapping, sideColorIndex
+  });
+  const resultStale = Boolean(result && generatedInputKey !== modelInputKey);
+  const workflow = deriveStudioWorkflow({ hasSource: Boolean(file), busy, hasResult: Boolean(result), stale: resultStale, hasError: Boolean(fileError && !result) });
+  const jumpTo = (id: string) => {
+    const section = document.getElementById(id);
+    section?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    section?.focus({ preventScroll: true });
+  };
+
   useEffect(() => {
     void window.desktop?.getVersion().then(setVersion);
   }, []);
@@ -147,8 +165,8 @@ export function App() {
           applyProject(
             project,
             project.engineVersion === RELIEF_ENGINE_VERSION
-              ? "Bild und Einstellungen wiederhergestellt · Modell bitte neu aktualisieren."
-              : "Bild und Einstellungen wiederhergestellt · Alte Modellvorschau wegen Qualitätsupdate verworfen."
+              ? "Willkommen zurück. Vorlage und Einstellungen sind geladen – erstelle jetzt dein Modell."
+              : "Dein Projekt ist geladen. Erstelle das Modell mit der aktuellen App-Version neu."
           );
         }
       })
@@ -240,7 +258,9 @@ export function App() {
   }
 
   function applySelectedImage(selected: SelectedImage) {
+    setPalettePending(true);
     void paletteLoader.current.load(selected.dataUrl, palette => {
+      setPalettePending(false);
       setColorCount(palette.length); setSourceColors(palette); setColors(palette);
       setColorMapping(palette.map((_, index) => index)); setSideColorIndex(darkestColorIndex(palette));
     });
@@ -269,7 +289,8 @@ export function App() {
   }
 
   async function generateRelief(repair = false) {
-    if (!file) return;
+    if (!file || busy || palettePending) return;
+    const inputKey = modelInputKey;
     const jobId = crypto.randomUUID();
     activeReliefJob.current = jobId;
     reliefProgressWindow.current = { start: 1, end: repair ? 4 : 90 };
@@ -419,6 +440,8 @@ export function App() {
         }
         setReliefProgress({ phase: "Fertig", detail: "Vorschau, STL und 3MF sind vollständig erstellt.", progress: 100 });
         setResult(next);
+        setGeneratedInputKey(inputKey);
+        setUploadStatus(null);
         const entry: HistoryEntry = {
           id: crypto.randomUUID(), name: file.name, createdAt: new Date().toISOString(),
           triangleCount: next.triangleCount,
@@ -432,7 +455,7 @@ export function App() {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Das Modell konnte nicht erstellt werden.";
-      if (message.includes("Vorgang abgebrochen")) setUploadStatus("Erstellung abgebrochen – dein bisheriger Studio-Stand bleibt erhalten.");
+      if (message.includes("Vorgang abgebrochen")) setUploadStatus("Erstellung abgebrochen. Deine Vorlage und Einstellungen bleiben erhalten.");
       else setFileError(message);
     } finally {
       if (activeReliefJob.current === jobId) activeReliefJob.current = null;
@@ -441,8 +464,6 @@ export function App() {
   }
 
   async function repairAndRegenerate() {
-    if (!window.confirm("Modell lokal optimieren?\n\nDie App vergleicht mehrere Glättungsvarianten, verstärkt zu feine Details für eine 0,4-mm-Düse und behält das aktuell gewählte Verfahren bei.")) return;
-    setBaseMm((current) => Math.max(1.6, current));
     await generateRelief(true);
   }
 
@@ -464,7 +485,7 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!recoveryLoaded.current || !file || !window.desktop) return;
+    if (!recoveryLoaded.current || !file || palettePending || !window.desktop) return;
     const timer = window.setTimeout(() => {
       const project: StudioProject | null = studioTool === "prompt" || studioTool === "home" ? null : {
         schemaVersion: 1,
@@ -482,10 +503,11 @@ export function App() {
       if (project) void window.desktop?.saveRecovery(project).catch(() => undefined);
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [file, studioTool, widthMm, baseMm, reliefMm, smoothing, detail, processingMode, profile, raiseLightAreas, multicolorEnabled, colorCount, sourceColors, colors, colorMapping, sideColorIndex, includeLogoBackground, optimizeForStandardNozzle, reduceTo250kTriangles, productShape, coasterShape, coasterHeightMm, borderMm, holeDiameterMm, curveAngle]);
+  }, [file, studioTool, widthMm, baseMm, reliefMm, smoothing, detail, processingMode, profile, raiseLightAreas, multicolorEnabled, colorCount, sourceColors, colors, colorMapping, sideColorIndex, includeLogoBackground, optimizeForStandardNozzle, reduceTo250kTriangles, productShape, coasterShape, coasterHeightMm, borderMm, holeDiameterMm, curveAngle, palettePending]);
 
   function applyProject(loaded: StudioProject, message: string) {
     paletteLoader.current.cancel();
+    setPalettePending(false);
     const settings = loaded.settings;
     setView("studio"); setStudioTool(loaded.tool); setFile(loaded.source); setPreview(loaded.source.dataUrl);
     setWidthMm(settings.widthMm); setBaseMm(settings.baseMm); setReliefMm(settings.reliefMm);
@@ -503,7 +525,7 @@ export function App() {
 
   async function saveProject() {
     const project = currentProject();
-    if (!project || !window.desktop) return;
+    if (!project || palettePending || !window.desktop) return;
     try {
       const path = await window.desktop.saveProject(project);
       if (path) setUploadStatus(`Projekt gespeichert: ${path.split("/").at(-1)}`);
@@ -538,6 +560,7 @@ export function App() {
     const hasProgress = Boolean(file || result);
     if (hasProgress && !window.confirm("Aktuellen Studio-Stand verwerfen?\n\nBild, Einstellungen, Farbauswahl und noch nicht exportierte Änderungen gehen dabei verloren.")) return;
     paletteLoader.current.cancel();
+    setPalettePending(false);
     setStudioTool("home");
     setFile(null);
     setPreview(null);
@@ -636,16 +659,16 @@ export function App() {
         {view === "studio" && studioTool !== "home" && (
           <section className="workspace">
             <div className="tool-context">
-              <button onClick={returnToToolSelection}>← Alle Werkzeuge</button>
+              <button disabled={busy} onClick={returnToToolSelection}>← Alle Werkzeuge</button>
               <span>{studioTool === "prompt" ? <Sparkles /> : studioTool === "text" ? <Type /> : <ImagePlus />}{studioTool === "image" ? "Bild zu 3D" : studioTool === "text" ? "Schrift zu 3D" : studioTool === "lithophane" ? "Foto zu Lithophan" : <>Prompt zu 3D <b className="beta-badge">BETA</b></>}</span>
               {studioTool !== "prompt" && <div className="project-actions">
-                <button onClick={() => void openProject()}><FolderOpen /> Projekt öffnen</button>
-                <button disabled={!file} onClick={() => void saveProject()}><Save /> Projekt speichern</button>
+                <button disabled={busy} onClick={() => void openProject()}><FolderOpen /> Projekt öffnen</button>
+                <button disabled={!file || busy || palettePending} title="Bild und Einstellungen für später sichern – dies ist noch keine Druckdatei." onClick={() => void saveProject()}><Save /> Projekt speichern</button>
               </div>}
             </div>
             <div className="intro">
               <h2>{studioTool === "text" ? "Von Schrift zum druckbaren Objekt." : studioTool === "prompt" ? "Von deiner Idee zum vollständigen 3D-Modell." : studioTool === "lithophane" ? "Vom Foto zum leuchtenden Lithophan." : "Vom Bild zum druckbaren Objekt."}</h2>
-              <p>{studioTool === "text" ? "Gestalte saubere Schriftzüge und exportiere sie lokal als STL oder farbige 3MF." : studioTool === "prompt" ? "Beschreibe dein Objekt. Die KI optimiert die Konstruktion und erzeugt eine druckbare STL." : studioTool === "lithophane" ? "Helligkeit wird in Materialstärke übersetzt – flach oder sanft gewölbt und vollständig lokal." : "Lade eine klare Aufnahme hoch. AI Print Studio rekonstruiert, repariert und exportiert dein Modell lokal."}</p>
+              <p>{studioTool === "text" ? "Gestalte saubere Schriftzüge und exportiere sie lokal als STL oder farbige 3MF." : studioTool === "prompt" ? "Beschreibe dein Objekt. Die KI optimiert die Konstruktion und erzeugt eine druckbare STL." : studioTool === "lithophane" ? "Helligkeit wird in Materialstärke übersetzt – flach oder sanft gewölbt und vollständig lokal." : "Wähle eine Vorlage, stelle deinen Druck ein und speichere das geprüfte Modell für deinen Slicer."}</p>
             </div>
             {studioTool === "prompt" && !ai3dDialogOpen && (
               <div className="prompt-workspace-card">
@@ -655,51 +678,52 @@ export function App() {
             )}
             {studioTool !== "prompt" && (
               <>
-            <div className={result || busy ? "preview-stage sticky" : "preview-stage"}>
-            <div className="comparison-grid">
-              <div
-                className={preview ? "upload-card has-preview" : "upload-card"}
-                onClick={() => studioTool === "text" ? setTextDialogOpen(true) : void selectFile(studioTool === "lithophane" ? "lithophane" : "image")}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(event) => event.key === "Enter" && (studioTool === "text" ? setTextDialogOpen(true) : void selectFile(studioTool === "lithophane" ? "lithophane" : "image"))}
-              >
-                {preview ? (
-                  <><div className="panel-label">{sourcePreviewMode === "heightmap" && result ? "VERARBEITETE HÖHENKARTE" : "ORIGINALBILD"}</div><img src={sourcePreviewMode === "heightmap" && result ? result.heightmapDataUrl : preview} alt={sourcePreviewMode === "heightmap" ? "Verarbeitete Höhenkarte" : "Vorschau des ausgewählten Bildes"} />{result && <div className="source-preview-toggle" onClick={(event) => event.stopPropagation()}><button className={sourcePreviewMode === "original" ? "active" : ""} onClick={() => setSourcePreviewMode("original")}>Original</button><button className={sourcePreviewMode === "heightmap" ? "active" : ""} onClick={() => setSourcePreviewMode("heightmap")}>Höhenkarte</button></div>}<div className="file-overlay"><ImagePlus size={18} /> Bild wechseln</div></>
-                ) : (
-                  <><div className="upload-icon">{studioTool === "text" ? <Type size={32} /> : <UploadCloud size={32} />}</div><h3>{studioTool === "text" ? "Schriftzug gestalten" : "Bild oder SVG auswählen"}</h3><p>{studioTool === "text" ? "Text, Schriftart und Ausrichtung festlegen" : "PNG, JPG, WEBP oder SVG"}</p><div className="source-actions"><button className="choose-file-button" onClick={(event) => { event.stopPropagation(); if (studioTool === "text") setTextDialogOpen(true); else void selectFile(studioTool === "lithophane" ? "lithophane" : "image"); }}>{studioTool === "text" ? "Text eingeben" : "Datei auswählen"}</button></div><span>Die Verarbeitung erfolgt vollständig lokal</span></>
-                )}
-              </div>
-              {busy
-                ? <ReliefLoadingPreview progress={reliefProgress} onCancel={() => void cancelRelief()} />
-                : result
-                  ? <ReliefPreview result={result} />
-                  : <ReliefPreviewPlaceholder />}
-            </div>
-            </div>
-            {fileError && <div className="error-banner" role="alert"><strong>Verarbeitung fehlgeschlagen</strong><span>{fileError}</span><button className="diagnostic-log-button" onClick={() => void window.desktop?.showDiagnosticLogs()}>Lokale Diagnose</button><button onClick={() => setFileError(null)} aria-label="Fehlermeldung schließen"><X /></button></div>}
-            {uploadStatus && !fileError && <div className="upload-status"><CheckCircle2 /> {uploadStatus}</div>}
-            {result && !busy && <>
-              <ReliefResultCard result={result} optimize={() => void repairAndRegenerate()} />
-              <SlicerAnalysisCard result={result} />
-            </>}
+            <WorkflowSteps state={workflow} onSource={() => jumpTo("studio-source")} onSettings={() => jumpTo("studio-settings")} onPreview={() => jumpTo("studio-preview")} onExport={() => jumpTo("studio-export")} />
+            {fileError && <div className="error-banner" role="alert"><strong>Das hat noch nicht geklappt</strong><span>{fileError}</span><button className="diagnostic-log-button" onClick={() => void window.desktop?.showDiagnosticLogs()}>Fehlerdetails öffnen</button><button onClick={() => setFileError(null)} aria-label="Fehlermeldung schließen"><X /></button></div>}
+            {uploadStatus && !fileError && <div className="upload-status" role="status"><CheckCircle2 /> {uploadStatus}</div>}
+            <div className="studio-workbench">
+              <div className="studio-editor">
+                <section className="workflow-section source-section" id="studio-source" tabIndex={-1} aria-labelledby="source-title">
+                  <div className="section-heading"><span className="section-number">1</span><div><h3 id="source-title">{studioTool === "text" ? "Schriftzug gestalten" : "Vorlage wählen"}</h3><p>{file ? "Du kannst deine Vorlage jederzeit wechseln." : "Hier beginnt dein Druckprojekt."}</p></div></div>
+                  <fieldset disabled={busy} className="workflow-fieldset">
+                    <div className={preview ? "upload-card has-preview" : "upload-card"}>
+                      {preview ? <>
+                        <div className="panel-label">{sourcePreviewMode === "heightmap" && result && !isCoaster ? "HÖHENKARTE" : "DEINE VORLAGE"}</div>
+                        <button className="source-select" aria-label={studioTool === "text" ? "Schriftzug ändern" : "Bild wechseln"} onClick={() => studioTool === "text" ? setTextDialogOpen(true) : void selectFile(studioTool === "lithophane" ? "lithophane" : "image")}>
+                          <img src={sourcePreviewMode === "heightmap" && result && !isCoaster ? result.heightmapDataUrl : preview} alt={sourcePreviewMode === "heightmap" && !isCoaster ? "Verarbeitete Höhenkarte" : "Vorschau der gewählten Vorlage"} />
+                          <span className="file-overlay"><ImagePlus size={16} /> {studioTool === "text" ? "Schriftzug ändern" : "Bild wechseln"}</span>
+                        </button>
+                        {result && !isCoaster && <div className="source-preview-toggle"><button className={sourcePreviewMode === "original" ? "active" : ""} onClick={() => setSourcePreviewMode("original")}>Original</button><button className={sourcePreviewMode === "heightmap" ? "active" : ""} onClick={() => setSourcePreviewMode("heightmap")}>Höhenkarte</button></div>}
+                      </> : <>
+                        <div className="upload-icon">{studioTool === "text" ? <Type size={28} /> : <UploadCloud size={28} />}</div>
+                        <h3>{studioTool === "text" ? "Deinen Text eingeben" : "Bild oder SVG auswählen"}</h3>
+                        <p>{studioTool === "text" ? "Schriftart und Ausrichtung festlegen." : "PNG, JPG, WEBP oder SVG · bis 25 MB"}</p>
+                        <button className="choose-file-button" onClick={() => studioTool === "text" ? setTextDialogOpen(true) : void selectFile(studioTool === "lithophane" ? "lithophane" : "image")}>{studioTool === "text" ? "Text eingeben" : "Datei auswählen"}</button>
+                      </>}
+                    </div>
+                  </fieldset>
+                  {file && <div className="source-file-info"><strong>{file.name}</strong><span>{file.width} × {file.height} {file.format === "svg" ? "SVG" : "px"} · {(file.size / 1_048_576).toFixed(1)} MB</span></div>}
+                </section>
+                <section className="workflow-section settings-section" id="studio-settings" tabIndex={-1} aria-labelledby="settings-title">
+                  <div className="section-heading"><span className="section-number">2</span><div><h3 id="settings-title">Druck einstellen</h3><p>Ergebnisart, Maße und Farben festlegen.</p></div></div>
+                  <fieldset disabled={busy} className="workflow-fieldset">
             <div className="conversion-options">
               {studioTool === "image" ? <div className="option-group">
-                <div className="option-heading"><span className="option-label">ERGEBNISART</span><span className="quality-pill">Optimale Qualität automatisch aktiv</span></div>
+                <div className="option-heading"><span className="option-label">ERGEBNISART</span><span className="quality-pill">Qualität wird automatisch eingestellt</span></div>
                 <div className="mode-grid primary-modes">
-                  <button className={processingMode === "auto" ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("auto"); if (file) setProfile(file.suggestedProfile); }} aria-description={modeTooltips.auto}>
-                    <Sparkles /><div><strong>Auf gut Glück</strong><span>Passende Methode wird geschätzt</span></div><SettingTooltip text={modeTooltips.auto} />
+                  <button aria-pressed={processingMode === "auto"} className={processingMode === "auto" ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("auto"); if (file) setProfile(file.suggestedProfile); }} aria-description={modeTooltips.auto}>
+                    <Sparkles /><div><strong>Automatisch</strong><span>Passendes Verfahren wählen lassen</span></div><SettingTooltip text={modeTooltips.auto} />
                   </button>
-                  <button className={processingMode === "vector" ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("vector"); setProfile("logo"); }} aria-description={modeTooltips.vector}>
+                  <button aria-pressed={processingMode === "vector"} className={processingMode === "vector" ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("vector"); setProfile("logo"); }} aria-description={modeTooltips.vector}>
                     <Layers3 /><div><strong>Wappen & Emblem</strong><span>Innenflächen bleiben erhalten</span></div><SettingTooltip text={modeTooltips.vector} />
                   </button>
-                  <button className={processingMode === "wordmark" ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("wordmark"); setProfile("logo"); setIncludeLogoBackground(true); }} aria-description={modeTooltips.wordmark}>
+                  <button aria-pressed={processingMode === "wordmark"} className={processingMode === "wordmark" ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("wordmark"); setProfile("logo"); setIncludeLogoBackground(true); }} aria-description={modeTooltips.wordmark}>
                     <Type /><div><strong>Logo mit Text</strong><span>Offene Buchstabenräume</span></div><SettingTooltip text={modeTooltips.wordmark} />
                   </button>
-                  <button className={processingMode === "depth" ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("depth"); setProfile("photo"); }} aria-description={modeTooltips.depth}>
+                  <button aria-pressed={processingMode === "depth"} className={processingMode === "depth" ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("depth"); setProfile("photo"); }} aria-description={modeTooltips.depth}>
                     <Box /><div><strong>Foto & 3D-Tiefe</strong><span>Lokale KI-Tiefenschätzung</span></div><SettingTooltip text={modeTooltips.depth} />
                   </button>
-                  <button className={isCoaster ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("coaster"); setProfile("logo"); setBaseMm(3); setWidthMm(100); setMulticolorEnabled(true); }} aria-description={modeTooltips.coaster}>
+                  <button aria-pressed={isCoaster} className={isCoaster ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { if (!isCoaster) { setProcessingMode("coaster"); setProfile("logo"); setBaseMm(3); setWidthMm(100); setMulticolorEnabled(true); } }} aria-description={modeTooltips.coaster}>
                     <Circle /><div><strong>Untersetzer</strong><span>Glatte, farbige Oberseite</span></div><SettingTooltip text={modeTooltips.coaster} />
                   </button>
                 </div>
@@ -800,10 +824,11 @@ export function App() {
                   {studioTool !== "lithophane" && <div className={multicolorEnabled ? "multicolor-panel active" : "multicolor-panel"}>
                     <button className="multicolor-toggle" onClick={() => setMulticolorEnabled((current) => !current)} aria-pressed={multicolorEnabled}>
                       <Palette />
-                      <div><strong>AMS-Farbdruck</strong><span>{multicolorEnabled ? `${colors.length} Farben werden als 3MF-Filamentplätze exportiert` : "Mehrfarbige 3MF für Bambu Studio aktivieren"}</span></div>
+                      <div><strong>Mehrfarbig drucken</strong><span>{multicolorEnabled ? `${colors.length} Farben werden als 3MF-Filamentplätze exportiert` : "Farben gemeinsam als 3MF speichern"}</span></div>
                       <span className="toggle-track"><span /></span>
                     </button>
-                    {multicolorEnabled && (
+                    {multicolorEnabled && palettePending && <p className="notice" role="status">Die Farben deiner Vorlage werden erkannt …</p>}
+                    {multicolorEnabled && !palettePending && (
                       <div className="color-setup">
                         <div className="automatic-color-heading">
                           <div><strong>Farben automatisch erkannt</strong><span>{colorCount} Druckfarben · {isCoaster ? "Hintergrundfarbe für Seiten und Unterbau" : "dunklste Farbe automatisch für Seiten und Tragkörper"}</span></div>
@@ -813,7 +838,7 @@ export function App() {
                           {colors.map((color, index) => (
                             <div className="color-swatch" key={index}>
                               <span className="detected-color" style={{ background: color }} />
-                              <span><strong>AMS {index + 1}</strong><small>{sourceColors[index]} → {color}</small></span>
+                              <span><strong>Filament {index + 1}</strong><small>{sourceColors[index]} → {color}</small></span>
                               {index === bodyColorIndex && <small className="carrier-badge">{isCoaster ? "Hintergrund" : "Seiten"}</small>}
                             </div>
                           ))}
@@ -824,9 +849,28 @@ export function App() {
                   </div>
                 </>
             </div>
-            <div className="action-bar">
-              <div><Box size={20} /><div><strong>{file ? file.name : "Noch kein Bild gewählt"}</strong><span>{file ? `${(file.size / 1_048_576).toFixed(1)} MB · ${file.width} × ${file.height} px · bereit` : "Wähle zuerst eine geeignete Aufnahme aus."}</span></div></div>
-              <button className="primary-button" disabled={!file || busy} onClick={() => void generateRelief()}>{busy ? "Modell wird erzeugt …" : result ? "Modell aktualisieren" : "Relief erstellen"} <ChevronRight size={18} /></button>
+
+                  </fieldset>
+            <div className="action-bar workflow-action">
+              <div><Box size={20} /><div><strong>{busy ? "Dein Modell wird berechnet" : palettePending ? "Farben werden erkannt …" : resultStale ? "Änderungen übernehmen" : result ? "Vorschau ist auf dem aktuellen Stand" : file ? "Einstellungen fertig?" : "Vorlage fehlt noch"}</strong><span>{busy ? "Du kannst die Berechnung rechts abbrechen." : palettePending ? "Die Bildfarben werden für den Druck vorbereitet." : resultStale ? "Das bisherige Modell zeigt noch die alten Einstellungen." : result ? "Rechts prüfen und als Druckdatei speichern." : file ? "Erstelle jetzt die Vorschau und deine Druckdateien." : "Wähle oben ein Bild oder gestalte einen Schriftzug."}</span></div></div>
+              <button className="primary-button" disabled={!file || busy || palettePending} onClick={() => result && !resultStale ? jumpTo("studio-preview") : void generateRelief()}>{busy ? "Modell wird erstellt …" : palettePending ? "Farben werden erkannt …" : resultStale ? "Modell aktualisieren" : result ? "Zur Vorschau" : "Modell erstellen"} <ChevronRight size={18} /></button>
+            </div>
+                </section>
+                <details className="project-help"><summary>Projekt oder Druckdatei – was ist der Unterschied?</summary><p>Mit „Projekt speichern“ oben sicherst du deine Vorlage und Einstellungen zum Weiterarbeiten. Die Druckdatei speicherst du nach der Modellprüfung rechts als 3MF oder STL.</p></details>
+              </div>
+              <div className="studio-output">
+                <section className={`workflow-section preview-section${resultStale ? " is-stale" : ""}`} id="studio-preview" tabIndex={-1} aria-labelledby="preview-title">
+                  <div className="section-heading"><span className="section-number">3</span><div><h3 id="preview-title">Modell prüfen</h3><p>{busy ? "Die Vorschau entsteht gerade auf deinem Mac." : resultStale ? "Noch die bisherige Version – bitte links aktualisieren." : result ? "Ziehen zum Drehen · Scrollen zum Zoomen." : "Nach „Modell erstellen“ erscheint hier dein Ergebnis."}</p></div><span className={`model-status ${resultStale ? "changed" : result ? "ready" : ""}`}>{busy ? "Wird erstellt" : resultStale ? "Nicht aktuell" : result ? "Aktuell" : "Noch kein Modell"}</span></div>
+                  {busy ? <ReliefLoadingPreview progress={reliefProgress} onCancel={() => void cancelRelief()} /> : result ? <ReliefPreview result={result} /> : <ReliefPreviewPlaceholder ready={Boolean(file)} />}
+                  {result?.options.pipelineKind === "coaster" && <p className="preview-print-note">Die Vorschau zeigt die fertige Motivseite. Für den Druck liegt diese Seite in der 3MF automatisch unten auf dem Druckbett.</p>}
+                </section>
+                <section className="workflow-section export-panel" id="studio-export" tabIndex={-1} aria-label="Datei speichern">
+                  {result && !busy ? <>
+                    <ReliefResultCard result={result} stale={resultStale} optimize={() => void repairAndRegenerate()} />
+                    <details className="print-estimate"><summary>Druckzeit & Material einschätzen</summary><SlicerAnalysisCard result={result} /></details>
+                  </> : <div className="export-placeholder"><span className="section-number">4</span><div><h3>Datei speichern</h3><p>{busy ? "Sobald das Modell fertig ist, kannst du es hier speichern." : "Erstelle und prüfe zuerst dein Modell. Danach speicherst du hier die Datei für deinen Slicer."}</p></div></div>}
+                </section>
+              </div>
             </div>
               </>
             )}

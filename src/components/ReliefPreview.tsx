@@ -89,13 +89,13 @@ export function ReliefPreview({ result }: { result: NonNullable<ReliefResult> })
   );
 }
 
-export function ReliefPreviewPlaceholder() {
+export function ReliefPreviewPlaceholder({ ready = false }: { ready?: boolean }) {
   return (
     <div className="preview-card preview-placeholder">
       <div className="panel-label">3D-VORSCHAU</div>
       <Box />
       <strong>Dein Modell erscheint hier</strong>
-      <span>Links eine Datei auswählen und die Verarbeitung starten.</span>
+      <span>{ready ? "Stelle links den Druck ein und klicke auf „Modell erstellen“." : "Wähle links eine Vorlage. Danach stellst du deinen Druck ein."}</span>
     </div>
   );
 }
@@ -122,24 +122,48 @@ export function ReliefLoadingPreview({
   );
 }
 
-export function ReliefResultCard({ result, optimize }: { result: NonNullable<ReliefResult>; optimize: () => void }) {
+export function ReliefResultCard({ result, optimize, stale = false }: { result: NonNullable<ReliefResult>; optimize: () => void; stale?: boolean }) {
   const excellent = isExcellentReliefResult(result);
+  const multicolor = result.options.colors.length > 1;
+  const recommendedFormat = multicolor ? "3MF" : "STL";
+  const formats = multicolor
+    ? [{ format: "3MF", path: result.threeMfPath }, { format: "STL", path: result.stlPath }]
+    : [{ format: "STL", path: result.stlPath }, { format: "3MF", path: result.threeMfPath }];
   return (
-    <div className={`result-card preview-result ${result.printability.status}`}>
-      <div className="result-check"><CheckCircle2 /></div>
-      <div>
-        <strong>{excellent ? "Hervorragendes Modell" : "Modell erfolgreich erstellt"} · Druckscore {result.printability.score}/100</strong>
-        <p>{result.triangleCount.toLocaleString("de-DE")} Dreiecke · {result.widthMm.toFixed(0)} × {result.heightMm.toFixed(0)} mm · ca. {result.printability.estimatedVolumeCm3.toFixed(1)} cm³ · Kontur {result.contourQuality.score}/100{result.options.colors.length ? ` · ${result.options.colors.length} AMS-Farben` : ""}</p>
-        <p>{result.printability.issues.join(" ")}</p>
-        <div className="print-checks"><span className="ok" title="Dateistruktur, Koordinaten und grundlegende Meshintegrität von STL und 3MF wurden geprüft.">✓ Exportprüfung</span>{result.printability.checks.map((check) => <span className={check.status} key={check.label} title={check.detail}>{check.status === "ok" ? "✓" : "!"} {check.label}</span>)}</div>
+    <section className={`result-card preview-result ${result.printability.status}${stale ? " stale" : ""}`} aria-label="Modellprüfung und Export">
+      <div className="result-summary">
+        <div className="result-check"><CheckCircle2 /></div>
+        <div className="result-copy">
+          <strong className="result-heading">{stale ? "Vorschau noch nicht aktuell" : result.printability.status !== "ready" ? "Modell erstellt – Hinweise prüfen" : excellent ? "Hervorragendes Modell" : "Modell erfolgreich erstellt"}</strong>
+          <p className="result-dimensions">{result.widthMm.toFixed(0)} × {result.heightMm.toFixed(0)} mm{multicolor ? ` · ${result.options.colors.length} Druckfarben` : " · Einfarbig"}</p>
+        </div>
       </div>
-      <img className="heightmap-preview" src={result.heightmapDataUrl} alt="Berechnete Höhenkarte" title="Berechnete Höhenkarte" />
-      {!excellent && <button className="optimize-button" onClick={optimize}><Wrench /> Automatisch optimieren</button>}
-      <div className="export-save-actions">
-        <SaveExportButton path={result.stlPath} label="STL speichern" />
-        <SaveExportButton path={result.threeMfPath} label="3MF speichern" />
+      {stale && <p className="result-stale-notice" role="status">Einstellungen geändert – Modell zuerst aktualisieren.</p>}
+      {!stale && result.printability.status !== "ready" && <p className="result-warning-notice">{result.printability.issues.join(" ")}</p>}
+      <details className="result-technical-details">
+        <summary>Technische Prüfung anzeigen</summary>
+        <div className="result-technical-content">
+          <p>Druckscore {result.printability.score}/100 · {result.triangleCount.toLocaleString("de-DE")} Dreiecke · ca. {result.printability.estimatedVolumeCm3.toFixed(1)} cm³ · Kontur {result.contourQuality.score}/100</p>
+          <p>{result.printability.issues.join(" ")}</p>
+          <div className="print-checks"><span className="ok" title="Dateistruktur, Koordinaten und grundlegende Meshintegrität von STL und 3MF wurden geprüft.">✓ Exportprüfung</span>{result.printability.checks.map((check) => <span className={check.status} key={check.label} title={check.detail}>{check.status === "ok" ? "✓" : "!"} {check.label}</span>)}</div>
+          {!excellent && <button className="optimize-button" disabled={stale} onClick={optimize}><Wrench /> Qualität vergleichen</button>}
+        </div>
+      </details>
+      <div className="export-section">
+        <div className="export-heading">
+          <h3>4 · Datei speichern</h3>
+          <p>Speichere das geprüfte Modell für deinen Slicer.</p>
+        </div>
+        <p className="export-format-help">3MF enthält Farben und Bauteile. STL enthält nur Geometrie.</p>
+        <div className="export-save-actions">
+          {formats.map(({ format, path }) => <div className="export-choice" key={`${format}-${path}`}>
+            <SaveExportButton path={path} label={`${format} speichern`} disabled={stale} variant={format === recommendedFormat ? "primary" : "secondary"} />
+            {format === recommendedFormat && <span className="export-recommended">{multicolor ? "Empfohlen für Farbdruck" : "Empfohlen für einfarbigen Druck"}</span>}
+          </div>)}
+        </div>
+        <p className="export-next-step">Danach die Datei im Slicer öffnen, Drucker und Material wählen und slicen.</p>
       </div>
-    </div>
+    </section>
   );
 }
 

@@ -101,8 +101,8 @@ export function StudioHub({
       icon: ImagePlus,
       eyebrow: "LOKAL · RELIEF & 3MF",
       title: "Bild zu 3D",
-      description: "Fotos, Logos, Wappen und SVGs in druckbare Reliefs verwandeln.",
-      detail: "Konturen, Tiefenschätzung, AMS-Farben",
+      description: "Untersetzer, Wappen oder Reliefs aus deinem Bild oder Logo erstellen.",
+      detail: "Form, Maße und ein- oder mehrfarbiger Druck",
       action: openImage
     },
     {
@@ -149,7 +149,7 @@ export function StudioHub({
             <h3>{title}{id === "prompt" && <span className="beta-badge">BETA</span>}</h3>
             <p>{description}</p>
             <small>{detail}</small>
-            <strong>Öffnen <ChevronRight /></strong>
+            <strong>{id === "image" ? "Bild auswählen" : id === "text" ? "Text gestalten" : id === "lithophane" ? "Foto auswählen" : "Idee beschreiben"} <ChevronRight /></strong>
           </button>
         ))}
       </div>

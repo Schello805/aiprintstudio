@@ -182,6 +182,17 @@ describe("UI-Komponenten und Studio-Hilfsfunktionen", () => {
     );
     expect(resultCardHtml).toContain("Druckscore 95/100");
     expect(resultCardHtml).toContain("Hervorragendes Modell");
+    expect(resultCardHtml).toContain("STL enthält nur Geometrie");
+    expect(resultCardHtml.match(/<button[^>]*disabled=""/g) ?? []).toHaveLength(0);
+
+    const staleCardHtml = renderToStaticMarkup(<ReliefResultCard result={mockResult} optimize={vi.fn()} stale />);
+    expect(staleCardHtml).toContain("Einstellungen geändert – Modell zuerst aktualisieren.");
+    expect(staleCardHtml).not.toContain("Hervorragendes Modell");
+    expect(staleCardHtml.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
+
+    const coloredCardHtml = renderToStaticMarkup(<ReliefResultCard result={{ ...mockResult, options: { ...mockResult.options, colors: ["#FFFFFF", "#FF0000"] } }} optimize={vi.fn()} />);
+    expect(coloredCardHtml.indexOf("3MF speichern")).toBeLessThan(coloredCardHtml.indexOf("STL speichern"));
+    expect(coloredCardHtml).toContain("Empfohlen für Farbdruck");
 
     const slicerHtml = renderToStaticMarkup(<SlicerAnalysisCard result={mockResult} />);
     expect(slicerHtml).toContain("Lokale Druckschätzung");

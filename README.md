@@ -9,7 +9,7 @@ CAD-Pläne und Mesh-Dateien bleiben standardmäßig auf dem eigenen Mac.
 
 [![Quality](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml/badge.svg)](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml)
 
-> Aktueller Quellcode-Stand: Version 0.31.63. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
+> Aktueller Quellcode-Stand: Version 0.31.64. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
 > AMS-3MF-Dateien sowie einfache, per OpenAI geplante und lokal konstruierte
 > Prompt-zu-3D-Modelle sind testbar. Die vollständige Rundum-Rekonstruktion aus
 > einem einzelnen Bild bleibt eine spätere Ausbaustufe.
@@ -57,6 +57,14 @@ grundsätzlich kompatibel.
   die Konturqualität dadurch nicht verschlechtert wird
 
 ## Studio-Workflows
+
+Das Studio führt durch vier Schritte: **Vorlage wählen → Druck einstellen →
+Modell prüfen → Datei speichern**. Links liegen Vorlage und Einstellungen,
+rechts Vorschau und Export. Nach einer Änderung zeigt die App die Vorschau als
+nicht aktuell an; Druckdateien lassen sich erst nach „Modell aktualisieren“
+wieder speichern. 3MF wird für Farbdruck empfohlen, STL enthält nur Geometrie.
+„Projekt speichern“ sichert dagegen Bild und Einstellungen zum Weiterarbeiten.
+Technische Prüfdaten und Druckschätzungen lassen sich bei Bedarf aufklappen.
 
 Unter **Bild zu 3D → Untersetzer** lässt sich zwischen **Rund** und
 **Rechteckig** wählen. Standard sind 100 mm Durchmesser und 3 mm Dicke.

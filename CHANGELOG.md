@@ -156,6 +156,19 @@
 - Fehlen Zertifikat oder Notarisierungszugang, wird kein unsicherer offizieller
   Release mehr erzeugt.
 
+## 0.31.64 – 2026-12-05
+
+- Geführtes Studio mit vier Schritten und klar getrennten Bereichen für
+  Vorlage, Druckeinstellungen, Modellprüfung und Speichern.
+- Einstellungen bleiben links erreichbar, Vorschau und Export stehen rechts.
+  Die Vorschau verdeckt beim Scrollen keine Bedienelemente mehr.
+- Nach Änderungen wird eine alte Vorschau markiert; Export ist bis zur
+  Neuberechnung gesperrt. Während der Berechnung sind Eingaben gesperrt.
+- 3MF mit Farben, STL als Geometrie und Projekte zum Weiterarbeiten werden
+  direkt an der jeweiligen Aktion erklärt. Technische Details sind einklappbar.
+- Qualitätsvergleich erhält die gewählte Plattendicke. Zahleneingaben lassen
+  sich vollständig neu tippen, ohne beim ersten Zeichen an Grenzwerte zu springen.
+
 ## 0.31.63 – 2026-12-05
 
 - Runde und rechteckige Untersetzer erhalten auch an den oberen und unteren
