@@ -156,6 +156,18 @@
 - Fehlen Zertifikat oder Notarisierungszugang, wird kein unsicherer offizieller
   Release mehr erzeugt.
 
+## 0.31.61 – 2026-12-05
+
+- Runde und rechteckige Untersetzer werden automatisch mit der Motivseite
+  nach unten exportiert. Die Motivfarben liegen in den ersten 0,6 mm;
+  danach wird nur noch der Körper in Hintergrundfarbe gedruckt.
+- Das ganze Modell wird um 180° gedreht. Schrift und asymmetrische Motive
+  bleiben nach dem Wenden richtig ausgerichtet; die Flächennormalen bleiben erhalten.
+- Die Vorschau zeigt weiterhin die fertige Motivseite. Hinweise und
+  Druckprüfung erklären die Drucklage auf dem Druckbett.
+- Regressionstests prüfen die ersten Farbschichten, Ausrichtung, geschlossene
+  Materialvolumen und verschiedene Untersetzerformen und Dicken.
+
 ## 0.31.60 – 2026-12-05
 
 - Untersetzer bieten die Auswahl **Rund** oder **Rechteckig**. Runde Platten

@@ -721,7 +721,7 @@ export function App() {
                       ? <NumberField label="DICKE" tooltip="Gesamtdicke des Untersetzers. Alle Motivfarben liegen auf derselben ebenen Oberseite." value={baseMm} unit="mm" min={0.8} max={10} step={0.2} setValue={setBaseMm} />
                       : <NumberField label="RELIEFHÖHE" tooltip={parameterTooltips.relief} value={reliefMm} unit="mm" min={0.5} max={20} step={0.5} setValue={setReliefMm} />}
                   </div>
-                  {isCoaster && <p className="notice">Motiv nur {Math.min(0.6, baseMm - 0.2).toFixed(1).replace(".", ",")} mm tief · darunter durchgehend Hintergrundfarbe. Bei 0,2 mm Schichthöhe entspricht das bis zu drei Motivschichten.</p>}
+                  {isCoaster && <p className="notice">Motiv nur {Math.min(0.6, baseMm - 0.2).toFixed(1).replace(".", ",")} mm tief · restlicher Körper in Hintergrundfarbe. Druckexport mit Motivseite auf dem Druckbett: zuerst bis zu drei Motivschichten bei 0,2 mm, danach nur Hintergrundfarbe.</p>}
                   {studioTool === "text" && (
                     <div className="text-baseplate-card" style={{ marginBottom: 12 }}>
                       <button

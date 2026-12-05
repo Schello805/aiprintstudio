@@ -69,8 +69,8 @@ it("creates a round, flat colored coaster without stretching a rectangular logo"
       combinedVolume += estimateMeshVolume(mesh);
       if (material !== 2) {
         coloredVolumes++;
-        expect(Math.min(...vertices.map(v => v[2]))).toBeCloseTo(2.4, 5);
-        expect(Math.max(...vertices.map(v => v[2]))).toBeCloseTo(3, 5);
+        expect(Math.min(...vertices.map(v => v[2]))).toBeCloseTo(0, 5);
+        expect(Math.max(...vertices.map(v => v[2]))).toBeCloseTo(0.6, 5);
       } else expect(Math.min(...vertices.map(v => v[2]))).toBe(0);
       expect(metadata).toContain(`<part id="${id}" subtype="normal_part">`);
       expect(metadata).toContain(`key="extruder" value="${material + 1}"`);
@@ -118,11 +118,58 @@ it.each([[120, 80], [80, 120], [100, 100]])("creates a closed %s × %s mm rectan
       const vertices = [...object.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g)].map(m => m.slice(1).map(Number) as [number, number, number]);
       const triangles = [...object.matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"/g)].map(m => m.slice(1).map(Number) as [number, number, number]);
       combinedVolume += estimateMeshVolume({ vertices, triangles });
-      expect(Math.min(...vertices.map(v => v[2]))).toBeCloseTo(object.includes('pindex="1"') ? 0 : 2.4, 5);
-      expect(Math.max(...vertices.map(v => v[2]))).toBe(3);
+      expect(Math.min(...vertices.map(v => v[2]))).toBeCloseTo(0, 5);
+      expect(Math.max(...vertices.map(v => v[2]))).toBeCloseTo(object.includes('pindex="1"') ? 3 : 0.6, 5);
     }
     expect(combinedVolume).toBeCloseTo(widthMm * heightMm * 3, 1);
     expect(JSON.parse(await archive.file("Metadata/project_settings.config")!.async("string")).filament_colour).toEqual(palette);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it.each([["circle", 3], ["rectangle", 3], ["circle", 0.8], ["rectangle", 2.6]] as const)("prints the %s coaster motif first at %s mm thickness without mirroring the finished face", async (shape, baseMm) => {
+  const directory = await mkdtemp(join(tmpdir(), "coaster-face-down-"));
+  try {
+    const source = join(directory, "asymmetric.svg");
+    await writeFile(source, '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="white"/><path d="M30 15h25v7H37v8h14v7H37v10h-7Z" fill="red"/><rect x="75" y="50" width="15" height="10" fill="yellow"/></svg>');
+    const palette = ["#FFFFFF", "#FF0000", "#FFFF00"];
+    const result = await createRelief(source, directory, {
+      processingMode: "coaster", pipelineKind: "coaster", shape, baseMm, widthMm: 120, coasterHeightMm: 80, resolution: 128,
+      colors: palette, sourceColors: palette, colorMapping: [0, 1, 2]
+    });
+    const data = await readFile(result.threeMfPath);
+    expect((await validateGeneratedExportBuffer(".3mf", data)).valid).toBe(true);
+    const archive = await JSZip.loadAsync(data);
+    const model = await archive.file("3D/3dmodel.model")!.async("string");
+    const pointKey = (point: number[]) => point.map(value => value.toFixed(4)).join(",");
+    let motifVolumes = 0, contactFaces = 0;
+    for (const [object] of model.matchAll(/<object\b[^>]*>[\s\S]*?<\/object>/g)) {
+      if (!object.includes("<mesh>")) continue;
+      const material = Number(object.match(/pindex="(\d+)"/)![1]);
+      const vertices = [...object.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g)].map(m => m.slice(1).map(Number));
+      const triangles = [...object.matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"/g)].map(m => m.slice(1).map(Number));
+      expect(Math.min(...vertices.map(v => v[2]))).toBeCloseTo(0, 5);
+      expect(Math.max(...vertices.map(v => v[2]))).toBeCloseTo(material === 0 ? baseMm : 0.6, 5);
+      if (material !== 0) {
+        motifVolumes++;
+        for (const triangle of triangles) {
+          const [a, b, c] = triangle.map(vertex => vertices[vertex]);
+          if ([a, b, c].every(v => Math.abs(v[2]) < 1e-5)) {
+            expect((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).toBeLessThan(0);
+            contactFaces++;
+          }
+        }
+      }
+      const previewPart = result.preview.colorParts.find(part => part.color === palette[material])!;
+      const previewPoints = new Set(previewPart.indices.map(index => pointKey(result.preview.positions.slice(index * 3, index * 3 + 3))));
+      // Turning the print over around X must restore the finished preview,
+      // including the asymmetric F. A simple Z reflection would mirror it.
+      const finishedPoints = new Set(vertices.map(([x, y, z]) => pointKey([x - 60, baseMm - z, y - result.heightMm / 2])));
+      expect([...finishedPoints].sort()).toEqual([...previewPoints].sort());
+      if (material === 1) expect(Math.max(...vertices.map(v => v[0]))).toBeLessThan(60);
+    }
+    expect(motifVolumes).toBe(2);
+    expect(contactFaces).toBeGreaterThan(0);
+    expect(result.printability.checks).toContainEqual({ label: "Drucklage", status: "ok", detail: "Motivseite auf dem Druckbett; danach nur Hintergrundfarbe." });
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -168,8 +215,8 @@ it("keeps the carrier closed when motif colors cross the circular rim", async ()
       const vertices = [...object.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g)].map(m => m.slice(1).map(Number));
       // The background wall must remain continuous around the pocket floors.
       expect(Math.max(...vertices.map(([x, y]) => Math.hypot(x - 50, y - 50)))).toBeLessThan(49.998);
-      expect(Math.min(...vertices.map(v => v[2]))).toBeCloseTo(2.4, 5);
-      expect(Math.max(...vertices.map(v => v[2]))).toBeCloseTo(3, 5);
+      expect(Math.min(...vertices.map(v => v[2]))).toBeCloseTo(0, 5);
+      expect(Math.max(...vertices.map(v => v[2]))).toBeCloseTo(0.6, 5);
     }
     expect(coloredVolumes).toBe(3);
     expect(JSON.parse(await archive.file("Metadata/project_settings.config")!.async("string")).filament_colour).toEqual(palette);

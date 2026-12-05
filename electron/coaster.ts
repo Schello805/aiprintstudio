@@ -13,6 +13,15 @@ import type { ReliefOptions, ReliefProgress, ReliefResult } from "./relief.js";
 
 export const coasterMotifDepthMm = 0.6;
 
+/** Rotate 180 degrees around X, then place the motif face on the print bed. */
+function turnOverCoaster(mesh: Mesh, heightMm: number, thicknessMm: number): Mesh {
+  return {
+    vertices: mesh.vertices.map(([x, y, z]) => [x, heightMm - y, Math.max(0, thicknessMm - z)] as const),
+    // Two axis reversals form a rotation: preserve the outward winding.
+    triangles: mesh.triangles
+  };
+}
+
 export async function createCoasterRelief(imagePath: string, outputDirectory: string, options: ReliefOptions, onProgress: (progress: ReliefProgress) => void): Promise<ReliefResult> {
   const colors = options.colors.length ? options.colors : ["#B7F58A"];
   const sourceColors = options.sourceColors.length === colors.length ? options.sourceColors : colors;
@@ -91,17 +100,16 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
     volumes.unshift({ mesh: readSolid(body), material: backgroundIndex, name: "Hintergrund & Unterbau" });
   } finally { for (const resource of resources.reverse()) resource.delete(); }
 
-  const exportMesh = (await prepareMeshForExport(orientMeshLikePreview(fullMesh, heightMm))).mesh;
+  const exportMesh = (await prepareMeshForExport(turnOverCoaster(orientMeshLikePreview(fullMesh, heightMm), heightMm, options.baseMm))).mesh;
   const exportParts: MaterialVolume[] = [];
   const previewMesh: Mesh = { vertices: [], triangles: [] }, previewMaterials: number[] = [];
   for (const volume of volumes) {
-    const mesh = (await prepareMeshForExport(orientMeshLikePreview(volume.mesh, heightMm))).mesh;
+    const mesh = (await prepareMeshForExport(turnOverCoaster(orientMeshLikePreview(volume.mesh, heightMm), heightMm, options.baseMm))).mesh;
     exportParts.push({ ...volume, mesh });
     const offset = previewMesh.vertices.length;
-    // Undo export's image-axis reflection for both positions and winding.
-    // Restoring only positions turns the preview inside out and exposes the
-    // coplanar bottom face to the print-bed grid.
-    const restored = orientMeshLikePreview(mesh, heightMm);
+    // Show the finished motif face in the preview; export it face down.
+    // Undo both the print rotation and image-axis reflection, including winding.
+    const restored = orientMeshLikePreview(turnOverCoaster(mesh, heightMm, options.baseMm), heightMm);
     for (const vertex of restored.vertices) previewMesh.vertices.push(vertex);
     for (const triangle of restored.triangles) {
       previewMesh.triangles.push(triangle.map(index => index + offset) as [number, number, number]);
@@ -109,7 +117,7 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
     }
   }
   const preview = buildCanonicalMeshPreview(previewMesh, options.widthMm, heightMm, previewMaterials, colors);
-  onProgress({ phase: "Exportieren", detail: "Geschlossene Materialvolumen mit fester Motivtiefe werden als 3MF gespeichert …", progress: 86 });
+  onProgress({ phase: "Exportieren", detail: "Motivseite nach unten: Die Farbdecklage wird zuerst auf dem Druckbett gedruckt …", progress: 86 });
   const stl = encodeBinaryStl(exportMesh, "AI Print Studio Coaster");
   const threeMf = await encodeVolumeThreeMf(exportMesh, exportParts, colors, backgroundIndex);
   const validations = await Promise.all([validateGeneratedExportBuffer(".stl", stl), validateGeneratedExportBuffer(".3mf", threeMf)]);
@@ -133,6 +141,7 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
     printability: { score: thin ? 75 : 100, status: thin ? "warning" : "ready", issues: [thin ? "Untersetzer dünner als 1,2 mm." : "Keine offensichtlichen Druckprobleme erkannt."], estimatedVolumeCm3: volumeCm3, checks: [
       { label: "Unterbau", status: "ok", detail: `${motifBottom.toFixed(1)} mm in Hintergrundfarbe.` },
       { label: "Motivtiefe", status: "ok", detail: `${motifDepth.toFixed(1)} mm; ${Math.round(motifDepth / layerHeightMm)} Schichten bei 0,2 mm.` },
+      { label: "Drucklage", status: "ok", detail: "Motivseite auf dem Druckbett; danach nur Hintergrundfarbe." },
       { label: "Oberseite", status: "ok", detail: "Durchgehend eben." }
     ] },
     fileBytes: { stl: stl.length, threeMf: threeMf.length },

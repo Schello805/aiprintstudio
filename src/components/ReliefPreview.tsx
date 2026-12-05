@@ -47,7 +47,7 @@ export function ReliefPreview({ result }: { result: NonNullable<ReliefResult> })
 
   return (
     <div className="preview-card">
-      <div className="panel-label">3D-VORSCHAU · ZIEHEN ZUM DREHEN</div>
+      <div className="panel-label">{result.options.pipelineKind === "coaster" ? "3D-VORSCHAU · FERTIGE MOTIVSEITE" : "3D-VORSCHAU · ZIEHEN ZUM DREHEN"}</div>
       <div className="preview-canvas">
         <Canvas
           key={`${result.stlPath}-${cameraRevision}`}

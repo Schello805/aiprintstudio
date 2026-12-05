@@ -9,7 +9,7 @@ CAD-Pläne und Mesh-Dateien bleiben standardmäßig auf dem eigenen Mac.
 
 [![Quality](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml/badge.svg)](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml)
 
-> Aktueller Quellcode-Stand: Version 0.31.60. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
+> Aktueller Quellcode-Stand: Version 0.31.61. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
 > AMS-3MF-Dateien sowie einfache, per OpenAI geplante und lokal konstruierte
 > Prompt-zu-3D-Modelle sind testbar. Die vollständige Rundum-Rekonstruktion aus
 > einem einzelnen Bild bleibt eine spätere Ausbaustufe.
@@ -67,6 +67,10 @@ Nichtquadratische Bilder werden zentriert und ohne Verzerrung eingepasst.
 Das Motiv reicht nur 0,6 mm tief in die Oberfläche (drei Lagen bei 0,2 mm
 Schichthöhe). Darunter liegt durchgehend die Hintergrundfarbe. Die 3MF
 enthält dafür geschlossene Materialvolumen mit fester Filamentzuordnung.
+Der Druckexport liegt automatisch mit der Motivseite auf dem Druckbett:
+Die ersten 0,6 mm enthalten die Motivfarben, danach folgt nur die
+Hintergrundfarbe. Die App-Vorschau zeigt die fertige Motivseite. Das Modell
+wird für den Druck gedreht, sodass Schrift nach dem Wenden richtig lesbar bleibt.
 
 ### Bild zu 3D
 
