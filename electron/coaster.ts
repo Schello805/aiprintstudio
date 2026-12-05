@@ -92,8 +92,12 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
     const mesh = (await prepareMeshForExport(orientMeshLikePreview(volume.mesh, options.widthMm))).mesh;
     exportParts.push({ ...volume, mesh });
     const offset = previewMesh.vertices.length;
-    for (const vertex of orientMeshLikePreview(mesh, options.widthMm).vertices) previewMesh.vertices.push(vertex);
-    for (const triangle of mesh.triangles) {
+    // Undo export's image-axis reflection for both positions and winding.
+    // Restoring only positions turns the preview inside out and exposes the
+    // coplanar bottom face to the print-bed grid.
+    const restored = orientMeshLikePreview(mesh, options.widthMm);
+    for (const vertex of restored.vertices) previewMesh.vertices.push(vertex);
+    for (const triangle of restored.triangles) {
       previewMesh.triangles.push(triangle.map(index => index + offset) as [number, number, number]);
       previewMaterials.push(volume.material);
     }

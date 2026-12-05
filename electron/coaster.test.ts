@@ -25,6 +25,22 @@ it("creates a round, flat colored coaster without stretching a rectangular logo"
     expect(result.geometryValidation.stats.connectedComponents).toBe(1);
     const heights = new Set(result.preview.positions.filter((_, index) => index % 3 === 1).map(z => Number(z.toFixed(3))));
     expect([...heights].sort()).toEqual([0, 2.4, 3]);
+    // Every material must occlude the grid from above and face outwards below.
+    let topFaces = 0, bottomFaces = 0;
+    for (let index = 0; index < result.preview.indices.length; index += 3) {
+      const [a, b, c] = result.preview.indices.slice(index, index + 3).map(vertex => result.preview.positions.slice(vertex * 3, vertex * 3 + 3));
+      const normalY = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+      if ([a, b, c].every(vertex => vertex[1] === 3)) {
+        expect(normalY).toBeGreaterThan(0);
+        topFaces++;
+      }
+      if ([a, b, c].every(vertex => vertex[1] === 0)) {
+        expect(normalY).toBeLessThan(0);
+        bottomFaces++;
+      }
+    }
+    expect(topFaces).toBeGreaterThan(0);
+    expect(bottomFaces).toBeGreaterThan(0);
     expect(result.options.sideColorIndex).toBe(2); // White background, irrespective of the old side-color slot.
     const red = result.preview.colorParts.find(part => part.color === "#FF0000")!;
     expect(red.indices.length).toBeGreaterThan(0);

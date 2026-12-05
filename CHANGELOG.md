@@ -156,6 +156,13 @@
 - Fehlen Zertifikat oder Notarisierungszugang, wird kein unsicherer offizieller
   Release mehr erzeugt.
 
+## 0.31.59 – 2026-12-05
+
+- Untersetzerflächen sind in der Vorschau wieder nach außen ausgerichtet.
+  Das Druckbett-Raster scheint dadurch nicht mehr durch die Hintergrundflächen.
+- Ein Regressionstest prüft die Ausrichtung von Ober- und Unterseiten.
+  Die STL- und 3MF-Exportgeometrie bleibt unverändert.
+
 ## 0.31.58 – 2026-12-05
 
 - Farbflächen an der kreisförmigen Untersetzerkante lassen eine 0,004 mm
