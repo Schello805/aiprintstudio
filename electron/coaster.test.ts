@@ -96,7 +96,8 @@ it.each([[120, 80], [80, 120], [100, 100]])("creates a closed %s × %s mm rectan
     expect(result.widthMm).toBe(widthMm);
     expect(result.heightMm).toBe(heightMm);
     expect(result.options.shape).toBe("rectangle");
-    expect(result.printability.estimatedVolumeCm3).toBeCloseTo(widthMm * heightMm * 3 / 1000, 5);
+    const expectedVolume = (widthMm * heightMm - (4 - Math.PI) * 2 ** 2) * 3;
+    expect(result.printability.estimatedVolumeCm3).toBeCloseTo(expectedVolume / 1000, 4);
     const positions = result.preview.positions;
     const xs = positions.filter((_, i) => i % 3 === 0), ys = positions.filter((_, i) => i % 3 === 2);
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(widthMm, 5);
@@ -110,6 +111,25 @@ it.each([[120, 80], [80, 120], [100, 100]])("creates a closed %s × %s mm rectan
     expect((await validateGeneratedExportBuffer(".stl", stl)).valid).toBe(true);
     expect((await validateGeneratedExportBuffer(".3mf", threeMf)).valid).toBe(true);
     expect((await inspectSlicerCompatibility(stl, threeMf, { widthMm, heightMm, colorCount: 3 })).every(report => report.compatible)).toBe(true);
+    const outlinePoints: number[][] = [];
+    for (let triangle = 0; triangle < stl.readUInt32LE(80); triangle++) {
+      for (let vertex = 0; vertex < 3; vertex++) {
+        const offset = 84 + triangle * 50 + 12 + vertex * 12;
+        outlinePoints.push([stl.readFloatLE(offset), stl.readFloatLE(offset + 4), stl.readFloatLE(offset + 8)]);
+      }
+    }
+    // Both faces follow the same 2-mm corner arcs, with no bevel or height change.
+    expect(new Set(outlinePoints.map(point => point[2]))).toEqual(new Set([0, 3]));
+    for (const [cx, cy, cornerX, cornerY] of [[2, 2, 0, 0], [widthMm - 2, 2, widthMm, 0], [2, heightMm - 2, 0, heightMm], [widthMm - 2, heightMm - 2, widthMm, heightMm]]) {
+      for (const z of [0, 3]) {
+        const arc = outlinePoints.filter(([x, y, pz]) => pz === z && Math.abs(x - cornerX) <= 2.00001 && Math.abs(y - cornerY) <= 2.00001);
+        expect(new Set(arc.map(point => point.join(","))).size).toBeGreaterThan(8);
+        for (const [x, y] of arc) {
+          expect(Math.hypot(x - cx, y - cy)).toBeCloseTo(2, 3);
+          expect(Math.hypot(x - cornerX, y - cornerY)).toBeGreaterThan(0.82);
+        }
+      }
+    }
     const archive = await JSZip.loadAsync(threeMf);
     const model = await archive.file("3D/3dmodel.model")!.async("string");
     let combinedVolume = 0;
@@ -121,7 +141,7 @@ it.each([[120, 80], [80, 120], [100, 100]])("creates a closed %s × %s mm rectan
       expect(Math.min(...vertices.map(v => v[2]))).toBeCloseTo(0, 5);
       expect(Math.max(...vertices.map(v => v[2]))).toBeCloseTo(object.includes('pindex="1"') ? 3 : 0.6, 5);
     }
-    expect(combinedVolume).toBeCloseTo(widthMm * heightMm * 3, 1);
+    expect(combinedVolume).toBeCloseTo(expectedVolume, 1);
     expect(JSON.parse(await archive.file("Metadata/project_settings.config")!.async("string")).filament_colour).toEqual(palette);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

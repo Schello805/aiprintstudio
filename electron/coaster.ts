@@ -12,6 +12,7 @@ import { encodeBinaryStl, encodeVolumeThreeMf, estimateMeshVolume, sanitizeStem,
 import type { ReliefOptions, ReliefProgress, ReliefResult } from "./relief.js";
 
 export const coasterMotifDepthMm = 0.6;
+export const coasterCornerRadiusMm = 2;
 
 /** Rotate 180 degrees around X, then place the motif face on the print bed. */
 function turnOverCoaster(mesh: Mesh, heightMm: number, thicknessMm: number): Mesh {
@@ -57,9 +58,18 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
   let fullMesh: Mesh;
   const volumes: MaterialVolume[] = [];
   try {
-    const outer = shape === "rectangle"
-      ? track(module.CrossSection.square([options.widthMm, heightMm]))
-      : track(track(module.CrossSection.circle(options.widthMm / 2, 256)).translate([options.widthMm / 2, heightMm / 2]));
+    let outer: InstanceType<typeof module.CrossSection>;
+    if (shape === "rectangle") {
+      // Round only the XY outline; extrusion keeps both large faces planar.
+      // Expanding an inset rectangle preserves the requested outside dimensions.
+      const radius = coasterCornerRadiusMm;
+      const core = track(module.CrossSection.square([options.widthMm - 2 * radius, heightMm - 2 * radius]));
+      const inset = track(core.translate([radius, radius]));
+      outer = track(inset.offset(radius, "Round", 2, 128));
+    } else {
+      const circle = track(module.CrossSection.circle(options.widthMm / 2, 256));
+      outer = track(circle.translate([options.widthMm / 2, heightMm / 2]));
+    }
     const full = track(outer.extrude(options.baseMm));
     fullMesh = extractSolidMesh(full.getMesh());
     // Keep colored pockets clear of the outer wall. A pocket ending exactly

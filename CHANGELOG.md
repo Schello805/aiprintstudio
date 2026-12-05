@@ -156,6 +156,15 @@
 - Fehlen Zertifikat oder Notarisierungszugang, wird kein unsicherer offizieller
   Release mehr erzeugt.
 
+## 0.31.62 – 2026-12-05
+
+- Rechteckige Untersetzer erhalten leicht gerundete Ecken mit 2 mm Radius.
+  Breite und Höhe bleiben die Außenmaße; beide großen Flächen bleiben eben.
+- Rundung, Motivschicht und Drucklage stimmen in Vorschau, STL und 3MF
+  überein. Die Motivseite liegt beim Druck weiterhin auf dem Druckbett.
+- Regressionstests prüfen die vier Eckradien auf beiden Flächen sowie
+  Außenmaße, Volumen, geschlossene Geometrie und Farbzuordnung.
+
 ## 0.31.61 – 2026-12-05
 
 - Runde und rechteckige Untersetzer werden automatisch mit der Motivseite
