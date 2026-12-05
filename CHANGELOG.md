@@ -156,6 +156,17 @@
 - Fehlen Zertifikat oder Notarisierungszugang, wird kein unsicherer offizieller
   Release mehr erzeugt.
 
+## 0.31.63 – 2026-12-05
+
+- Runde und rechteckige Untersetzer erhalten auch an den oberen und unteren
+  umlaufenden Kanten eine echte Rundung mit bis zu 0,4 mm Radius.
+- Die großen Auflageflächen bleiben eben; Außenmaße, Dicke und Drucklage
+  mit Motivseite auf dem Druckbett bleiben erhalten.
+- Der schmale gerundete Rand hat die Hintergrundfarbe. Die geschlossenen
+  Motivvolumen liegen in der ebenen Fläche und bleiben 0,6 mm tief.
+- Regressionstests prüfen die Kreisprofile der Rundungen, ebene Flächen auf
+  beiden Seiten, Materialvolumen, Ausrichtung und verschiedene Plattendicken.
+
 ## 0.31.62 – 2026-12-05
 
 - Rechteckige Untersetzer erhalten leicht gerundete Ecken mit 2 mm Radius.

@@ -13,6 +13,7 @@ import type { ReliefOptions, ReliefProgress, ReliefResult } from "./relief.js";
 
 export const coasterMotifDepthMm = 0.6;
 export const coasterCornerRadiusMm = 2;
+export const coasterEdgeRadiusMm = 0.4;
 
 /** Rotate 180 degrees around X, then place the motif face on the print bed. */
 function turnOverCoaster(mesh: Mesh, heightMm: number, thicknessMm: number): Mesh {
@@ -38,6 +39,7 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
   const cellColumns = columns - 1, cellRows = rows - 1;
   const motifDepth = Math.min(coasterMotifDepthMm, options.baseMm - 0.2);
   const motifBottom = options.baseMm - motifDepth;
+  const edgeRadius = Math.min(coasterEdgeRadiusMm, options.baseMm / 4);
   options = { ...options, sideColorIndex: backgroundIndex, shape, includeBackground: true, borderMm: 0, borderHeightMm: 0, holeDiameterMm: 0, curveAngle: 0 };
   onProgress({ phase: "Motivfarben lesen", detail: "Hintergrundfarbe und dünne Farbdecklage werden vorbereitet …", progress: 18 });
   const rgba = await sharp(imagePath).rotate().resize(columns, rows, { fit: "contain", background }).flatten({ background }).ensureAlpha().raw().toBuffer();
@@ -60,7 +62,6 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
   try {
     let outer: InstanceType<typeof module.CrossSection>;
     if (shape === "rectangle") {
-      // Round only the XY outline; extrusion keeps both large faces planar.
       // Expanding an inset rectangle preserves the requested outside dimensions.
       const radius = coasterCornerRadiusMm;
       const core = track(module.CrossSection.square([options.widthMm - 2 * radius, heightMm - 2 * radius]));
@@ -70,13 +71,25 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
       const circle = track(module.CrossSection.circle(options.widthMm / 2, 256));
       outer = track(circle.translate([options.widthMm / 2, heightMm / 2]));
     }
-    const full = track(outer.extrude(options.baseMm));
-    fullMesh = extractSolidMesh(full.getMesh());
-    // Keep colored pockets clear of the outer wall. A pocket ending exactly
-    // on a circle segment can create a zero-width junction at its floor after
-    // CSG/Float32 rounding. This four-micron background margin stays far below
-    // the nozzle width while keeping the carrier's outer wall continuous.
-    let remaining = track(outer.offset(-0.004));
+    // Both supported outlines are convex. Rings following a quarter-circle
+    // profile create a small fillet at each rim, with flat central faces.
+    // The full-size rings preserve the requested width and height at the sides.
+    const rimPoints: Array<[number, number, number]> = [];
+    for (let step = 0; step <= 8; step++) {
+      const angle = step / 8 * Math.PI / 2;
+      const z = edgeRadius * (1 - Math.cos(angle));
+      const inset = edgeRadius * (1 - Math.sin(angle));
+      const ring = track(outer.offset(-inset));
+      for (const [x, y] of ring.toPolygons().flat()) {
+        rimPoints.push([x, y, z], [x, y, options.baseMm - z]);
+      }
+    }
+    const full = track(track(module.Manifold.hull(rimPoints)).setTolerance(0.001));
+    fullMesh = readSolid(full);
+    // Keep the curved rim in background color and the motif on the flat face.
+    // Four extra microns prevent zero-width color/fillet junctions at Float32
+    // precision while keeping the carrier's outer surface continuous.
+    let remaining = track(outer.offset(-edgeRadius - 0.004));
     const colored: InstanceType<typeof module.Manifold>[] = [];
     onProgress({ phase: "Farbschichten aufbauen", detail: `Motiv ${motifDepth.toFixed(1).replace(".", ",")} mm tief; darunter durchgehend Hintergrundfarbe …`, progress: 44 });
     for (let material = 0; material < colors.length; material += 1) {
@@ -152,7 +165,8 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
       { label: "Unterbau", status: "ok", detail: `${motifBottom.toFixed(1)} mm in Hintergrundfarbe.` },
       { label: "Motivtiefe", status: "ok", detail: `${motifDepth.toFixed(1)} mm; ${Math.round(motifDepth / layerHeightMm)} Schichten bei 0,2 mm.` },
       { label: "Drucklage", status: "ok", detail: "Motivseite auf dem Druckbett; danach nur Hintergrundfarbe." },
-      { label: "Oberseite", status: "ok", detail: "Durchgehend eben." }
+      { label: "Kanten", status: "ok", detail: `Oben und unten mit ${edgeRadius.toFixed(1)} mm Radius gerundet.` },
+      { label: "Auflageflächen", status: "ok", detail: "Beidseitig eben bis zur umlaufenden Randrundung." }
     ] },
     fileBytes: { stl: stl.length, threeMf: threeMf.length },
     slicer: { layerHeightMm, layerCount, estimatedMinutes: Math.ceil(volumeCm3 * 1000 / 7.5 / 60 + layerCount * 0.12 + colorChanges * 0.35), filamentMeters: volumeCm3 / (Math.PI * (1.75 / 2) ** 2), materialGrams: volumeCm3 * 1.24, colorChanges },

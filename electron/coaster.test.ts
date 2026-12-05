@@ -25,7 +25,9 @@ it("creates a round, flat colored coaster without stretching a rectangular logo"
     expect(result.geometryValidation.valid).toBe(true);
     expect(result.geometryValidation.stats.connectedComponents).toBe(1);
     const heights = new Set(result.preview.positions.filter((_, index) => index % 3 === 1).map(z => Number(z.toFixed(3))));
-    expect([...heights].sort()).toEqual([0, 2.4, 3]);
+    expect([...heights]).toEqual(expect.arrayContaining([0, 2.4, 3]));
+    expect(Math.min(...heights)).toBe(0);
+    expect(Math.max(...heights)).toBe(3);
     // Every material must occlude the grid from above and face outwards below.
     let topFaces = 0, bottomFaces = 0;
     for (let index = 0; index < result.preview.indices.length; index += 3) {
@@ -96,8 +98,11 @@ it.each([[120, 80], [80, 120], [100, 100]])("creates a closed %s × %s mm rectan
     expect(result.widthMm).toBe(widthMm);
     expect(result.heightMm).toBe(heightMm);
     expect(result.options.shape).toBe("rectangle");
-    const expectedVolume = (widthMm * heightMm - (4 - Math.PI) * 2 ** 2) * 3;
-    expect(result.printability.estimatedVolumeCm3).toBeCloseTo(expectedVolume / 1000, 4);
+    const area = widthMm * heightMm - (4 - Math.PI) * 2 ** 2;
+    const perimeter = 2 * (widthMm + heightMm) - 2 * (4 - Math.PI) * 2;
+    // Integrate the circular rim profile; faceting may remove up to 1 mm³.
+    const expectedVolume = area * 3 - 2 * perimeter * 0.4 ** 2 * (1 - Math.PI / 4) + 2 * Math.PI * 0.4 ** 3 * (5 / 3 - Math.PI / 2);
+    expect(Math.abs(result.printability.estimatedVolumeCm3 * 1000 - expectedVolume)).toBeLessThan(1);
     const positions = result.preview.positions;
     const xs = positions.filter((_, i) => i % 3 === 0), ys = positions.filter((_, i) => i % 3 === 2);
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(widthMm, 5);
@@ -118,15 +123,16 @@ it.each([[120, 80], [80, 120], [100, 100]])("creates a closed %s × %s mm rectan
         outlinePoints.push([stl.readFloatLE(offset), stl.readFloatLE(offset + 4), stl.readFloatLE(offset + 8)]);
       }
     }
-    // Both faces follow the same 2-mm corner arcs, with no bevel or height change.
-    expect(new Set(outlinePoints.map(point => point[2]))).toEqual(new Set([0, 3]));
+    // The full-size outline remains at the sides. The flat face perimeter
+    // is inset by the 0.4-mm rim radius on both sides of the coaster.
+    expect(new Set(outlinePoints.map(point => point[2])).size).toBeGreaterThan(8);
     for (const [cx, cy, cornerX, cornerY] of [[2, 2, 0, 0], [widthMm - 2, 2, widthMm, 0], [2, heightMm - 2, 0, heightMm], [widthMm - 2, heightMm - 2, widthMm, heightMm]]) {
       for (const z of [0, 3]) {
         const arc = outlinePoints.filter(([x, y, pz]) => pz === z && Math.abs(x - cornerX) <= 2.00001 && Math.abs(y - cornerY) <= 2.00001);
         expect(new Set(arc.map(point => point.join(","))).size).toBeGreaterThan(8);
         for (const [x, y] of arc) {
-          expect(Math.hypot(x - cx, y - cy)).toBeCloseTo(2, 3);
-          expect(Math.hypot(x - cornerX, y - cornerY)).toBeGreaterThan(0.82);
+          expect(Math.hypot(x - cx, y - cy)).toBeCloseTo(1.6, 3);
+          expect(Math.hypot(x - cornerX, y - cornerY)).toBeGreaterThan(1.22);
         }
       }
     }
@@ -141,7 +147,7 @@ it.each([[120, 80], [80, 120], [100, 100]])("creates a closed %s × %s mm rectan
       expect(Math.min(...vertices.map(v => v[2]))).toBeCloseTo(0, 5);
       expect(Math.max(...vertices.map(v => v[2]))).toBeCloseTo(object.includes('pindex="1"') ? 3 : 0.6, 5);
     }
-    expect(combinedVolume).toBeCloseTo(expectedVolume, 1);
+    expect(combinedVolume).toBeCloseTo(result.printability.estimatedVolumeCm3 * 1000, 1);
     expect(JSON.parse(await archive.file("Metadata/project_settings.config")!.async("string")).filament_colour).toEqual(palette);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -190,6 +196,55 @@ it.each([["circle", 3], ["rectangle", 3], ["circle", 0.8], ["rectangle", 2.6]] a
     expect(motifVolumes).toBe(2);
     expect(contactFaces).toBeGreaterThan(0);
     expect(result.printability.checks).toContainEqual({ label: "Drucklage", status: "ok", detail: "Motivseite auf dem Druckbett; danach nur Hintergrundfarbe." });
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it.each(["circle", "rectangle"] as const)("rounds both %s rims while retaining broad flat faces and closed motif volumes", async shape => {
+  const directory = await mkdtemp(join(tmpdir(), "coaster-rounded-rims-"));
+  try {
+    const source = join(directory, "edge-to-edge.svg");
+    await writeFile(source, '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="red"/><circle cx="50" cy="50" r="10" fill="white"/></svg>');
+    const result = await createRelief(source, directory, {
+      processingMode: "coaster", pipelineKind: "coaster", shape, baseMm: 3, widthMm: 100, coasterHeightMm: 80, resolution: 128,
+      colors: ["#FFFFFF", "#FF0000"], sourceColors: ["#FFFFFF", "#FF0000"], colorMapping: [0, 1]
+    });
+    const stl = await readFile(result.stlPath), threeMf = await readFile(result.threeMfPath);
+    expect((await validateGeneratedExportBuffer(".stl", stl)).valid).toBe(true);
+    expect((await validateGeneratedExportBuffer(".3mf", threeMf)).valid).toBe(true);
+    const vertices: number[][] = [], capAreas = [0, 0];
+    for (let triangle = 0; triangle < stl.readUInt32LE(80); triangle++) {
+      const points = [0, 1, 2].map(vertex => {
+        const offset = 84 + triangle * 50 + 12 + vertex * 12;
+        return [stl.readFloatLE(offset), stl.readFloatLE(offset + 4), stl.readFloatLE(offset + 8)];
+      });
+      vertices.push(...points);
+      for (const [cap, z] of [0, 3].entries()) if (points.every(point => point[2] === z)) {
+        const [a, b, c] = points;
+        capAreas[cap] += Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
+      }
+    }
+    const area = shape === "circle" ? Math.PI * 50 ** 2 : 100 * 80;
+    expect(capAreas[0]).toBeGreaterThan(area * 0.95);
+    expect(capAreas[1]).toBeCloseTo(capAreas[0], 2);
+    const sideInsets = shape === "circle"
+      ? [(point: number[]) => 50 - Math.hypot(point[0] - 50, point[1] - 50)]
+      : [(p: number[]) => p[0], (p: number[]) => 100 - p[0], (p: number[]) => p[1], (p: number[]) => 80 - p[1]];
+    for (const [side, insetOf] of sideInsets.entries()) for (const top of [false, true]) {
+      const straightSide = shape === "circle" ? vertices : vertices.filter(point => {
+        const along = side < 2 ? point[1] : point[0];
+        return along >= 2 - 1e-5 && along <= (side < 2 ? 80 : 100) - 2 + 1e-5;
+      });
+      const rim = straightSide.map(point => [insetOf(point), top ? 3 - point[2] : point[2]])
+        .filter(([inset, z]) => inset >= -1e-5 && inset <= 0.40001 && z >= -1e-5 && z <= 0.40001);
+      expect(new Set(rim.map(p => p[1].toFixed(4))).size).toBeGreaterThan(4);
+      for (const [inset, z] of rim) expect(Math.abs(Math.hypot(inset - 0.4, z - 0.4) - 0.4)).toBeLessThan(0.003);
+    }
+    const archive = await JSZip.loadAsync(threeMf);
+    const model = await archive.file("3D/3dmodel.model")!.async("string");
+    const red = [...model.matchAll(/<object\b[^>]*>[\s\S]*?<\/object>/g)].map(m => m[0]).find(o => o.includes('pindex="1"') && o.includes("<mesh>"))!;
+    const colorVertices = [...red.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g)].map(m => m.slice(1).map(Number));
+    expect(Math.max(...colorVertices.map(p => p[2]))).toBeCloseTo(0.6, 5);
+    for (const insetOf of sideInsets) expect(Math.min(...colorVertices.map(insetOf))).toBeGreaterThan(0.403);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

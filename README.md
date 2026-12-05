@@ -9,7 +9,7 @@ CAD-Pläne und Mesh-Dateien bleiben standardmäßig auf dem eigenen Mac.
 
 [![Quality](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml/badge.svg)](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml)
 
-> Aktueller Quellcode-Stand: Version 0.31.62. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
+> Aktueller Quellcode-Stand: Version 0.31.63. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
 > AMS-3MF-Dateien sowie einfache, per OpenAI geplante und lokal konstruierte
 > Prompt-zu-3D-Modelle sind testbar. Die vollständige Rundum-Rekonstruktion aus
 > einem einzelnen Bild bleibt eine spätere Ausbaustufe.
@@ -63,7 +63,10 @@ Unter **Bild zu 3D → Untersetzer** lässt sich zwischen **Rund** und
 Bei runden Platten ist der Durchmesser einstellbar, bei rechteckigen Platten
 Breite und Höhe getrennt. Die vier Ecken sind mit 2 mm Radius leicht gerundet.
 Gleiche Maße ergeben ein Quadrat. Die Dicke ist
-bei beiden Formen einstellbar. Das Logo verändert die Oberfläche nicht in der Höhe.
+bei beiden Formen einstellbar. Obere und untere umlaufende Kanten sind mit
+0,4 mm Radius leicht gerundet; bei sehr dünnen Platten wird der Radius angepasst.
+Die großen Auflageflächen bleiben eben, der schmale gerundete Rand erhält die
+Hintergrundfarbe. Das Logo verändert die ebene Motivfläche nicht in der Höhe.
 Nichtquadratische Bilder werden zentriert und ohne Verzerrung eingepasst.
 Das Motiv reicht nur 0,6 mm tief in die Oberfläche (drei Lagen bei 0,2 mm
 Schichthöhe). Darunter liegt durchgehend die Hintergrundfarbe. Die 3MF
