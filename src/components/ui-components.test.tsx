@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { EmptyState, Footer, HistoryView, InfoView, LegalView, StudioHub } from "./AppViews";
 import { NumberField, SaveExportButton } from "./CommonControls";
-import { ReliefLoadingPreview, ReliefPreviewPlaceholder, ReliefResultCard, SlicerAnalysisCard } from "./ReliefPreview";
+import { ReliefLoadingPreview, ReliefPreviewPlaceholder, ReliefResultCard, ReliefResultSummary, ReliefExportPanel, SlicerAnalysisCard } from "./ReliefPreview";
 import { Settings } from "./SettingsView";
 import { TextToStlDialog } from "./TextToStlDialog";
 import { darkestColorIndex, formatApiCost, formatStorage, isExcellentReliefResult, type ReliefResult } from "../types/studio";
@@ -193,6 +193,18 @@ describe("UI-Komponenten und Studio-Hilfsfunktionen", () => {
     const coloredCardHtml = renderToStaticMarkup(<ReliefResultCard result={{ ...mockResult, options: { ...mockResult.options, colors: ["#FFFFFF", "#FF0000"] } }} optimize={vi.fn()} />);
     expect(coloredCardHtml.indexOf("3MF speichern")).toBeLessThan(coloredCardHtml.indexOf("STL speichern"));
     expect(coloredCardHtml).toContain("Empfohlen für Farbdruck");
+
+    const summaryHtml = renderToStaticMarkup(<ReliefResultSummary result={mockResult} optimize={vi.fn()} />);
+    expect(summaryHtml).toContain("Hervorragendes Modell");
+    expect(summaryHtml).toContain("Technische Prüfung anzeigen");
+    expect(summaryHtml).not.toContain("STL speichern");
+    expect(summaryHtml).not.toContain("3MF speichern");
+
+    const exportHtml = renderToStaticMarkup(<ReliefExportPanel result={{ ...mockResult, options: { ...mockResult.options, colors: ["#FFFFFF", "#FF0000"] } }} stale />);
+    expect(exportHtml).toContain("Aktualisiere zuerst das Modell in Schritt 2.");
+    expect(exportHtml.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
+    expect(exportHtml.indexOf("3MF speichern")).toBeLessThan(exportHtml.indexOf("STL speichern"));
+    expect(exportHtml).not.toContain("4 · Datei speichern");
 
     const slicerHtml = renderToStaticMarkup(<SlicerAnalysisCard result={mockResult} />);
     expect(slicerHtml).toContain("Lokale Druckschätzung");

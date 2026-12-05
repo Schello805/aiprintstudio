@@ -58,14 +58,14 @@ import {
   type UpdateInfo,
   type View
 } from "./types/studio";
-import { WorkflowSteps } from "./components/WorkflowSteps";
-import { deriveStudioWorkflow } from "./domain/studio-workflow";
+import { deriveStudioWorkflow, getStudioSectionState, type StudioSectionId } from "./domain/studio-workflow";
 import { NumberField } from "./components/CommonControls";
 import {
   ReliefLoadingPreview,
   ReliefPreview,
   ReliefPreviewPlaceholder,
-  ReliefResultCard,
+  ReliefResultSummary,
+  ReliefExportPanel,
   SlicerAnalysisCard
 } from "./components/ReliefPreview";
 import { TextToStlDialog } from "./components/TextToStlDialog";
@@ -97,6 +97,8 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [palettePending, setPalettePending] = useState(false);
   const [generatedInputKey, setGeneratedInputKey] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<StudioSectionId | null>(null);
+  const workflowPanel = useRef<HTMLDivElement>(null);
   const [reliefProgress, setReliefProgress] = useState({ phase: "Vorbereiten", detail: "Die lokale 3D-Engine wird gestartet …", progress: 0 });
   const activeReliefJob = useRef<string | null>(null);
   const reliefProgressWindow = useRef({ start: 1, end: 96 });
@@ -145,10 +147,20 @@ export function App() {
   });
   const resultStale = Boolean(result && generatedInputKey !== modelInputKey);
   const workflow = deriveStudioWorkflow({ hasSource: Boolean(file), busy, hasResult: Boolean(result), stale: resultStale, hasError: Boolean(fileError && !result) });
+  const sectionState = (section: StudioSectionId) => {
+    const state = getStudioSectionState(workflow, section);
+    if (busy || state === "locked" || !activeSection || getStudioSectionState(workflow, activeSection) === "locked") return state;
+    if (activeSection === section) return "current";
+    return state === "current" ? "available" : state;
+  };
   const jumpTo = (id: string) => {
     const section = document.getElementById(id);
-    section?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-    section?.focus({ preventScroll: true });
+    if (!section) return;
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    if (workflowPanel.current?.contains(section)) {
+      workflowPanel.current.scrollTo({ top: section.offsetTop, behavior });
+    }
+    section.focus({ preventScroll: true });
   };
 
   useEffect(() => {
@@ -258,6 +270,7 @@ export function App() {
   }
 
   function applySelectedImage(selected: SelectedImage) {
+    setActiveSection("settings");
     setPalettePending(true);
     void paletteLoader.current.load(selected.dataUrl, palette => {
       setPalettePending(false);
@@ -291,6 +304,7 @@ export function App() {
   async function generateRelief(repair = false) {
     if (!file || busy || palettePending) return;
     const inputKey = modelInputKey;
+    setActiveSection("review");
     const jobId = crypto.randomUUID();
     activeReliefJob.current = jobId;
     reliefProgressWindow.current = { start: 1, end: repair ? 4 : 90 };
@@ -442,6 +456,7 @@ export function App() {
         setResult(next);
         setGeneratedInputKey(inputKey);
         setUploadStatus(null);
+        window.requestAnimationFrame(() => jumpTo("studio-review"));
         const entry: HistoryEntry = {
           id: crypto.randomUUID(), name: file.name, createdAt: new Date().toISOString(),
           triangleCount: next.triangleCount,
@@ -454,6 +469,7 @@ export function App() {
         });
       }
     } catch (error) {
+      setActiveSection("settings");
       const message = error instanceof Error ? error.message : "Das Modell konnte nicht erstellt werden.";
       if (message.includes("Vorgang abgebrochen")) setUploadStatus("Erstellung abgebrochen. Deine Vorlage und Einstellungen bleiben erhalten.");
       else setFileError(message);
@@ -508,6 +524,7 @@ export function App() {
   function applyProject(loaded: StudioProject, message: string) {
     paletteLoader.current.cancel();
     setPalettePending(false);
+    setActiveSection("settings");
     const settings = loaded.settings;
     setView("studio"); setStudioTool(loaded.tool); setFile(loaded.source); setPreview(loaded.source.dataUrl);
     setWidthMm(settings.widthMm); setBaseMm(settings.baseMm); setReliefMm(settings.reliefMm);
@@ -561,6 +578,7 @@ export function App() {
     if (hasProgress && !window.confirm("Aktuellen Studio-Stand verwerfen?\n\nBild, Einstellungen, Farbauswahl und noch nicht exportierte Änderungen gehen dabei verloren.")) return;
     paletteLoader.current.cancel();
     setPalettePending(false);
+    setActiveSection(null);
     setStudioTool("home");
     setFile(null);
     setPreview(null);
@@ -641,7 +659,7 @@ export function App() {
         </div>
       </aside>
 
-      <main>
+      <main className={view === "studio" && studioTool !== "home" && studioTool !== "prompt" ? "studio-main" : undefined}>
         <header className="topbar">
           <div><p className="eyebrow">LOKALE 3D-WERKSTATT</p><h1>{view === "studio" ? "Neues Modell" : view === "history" ? "Verlauf" : view === "settings" ? "Einstellungen" : "Über & Technik"}</h1></div>
           <div className="privacy-pill"><ShieldCheck size={16} /> Verarbeitung auf deinem Mac</div>
@@ -668,7 +686,7 @@ export function App() {
             </div>
             <div className="intro">
               <h2>{studioTool === "text" ? "Von Schrift zum druckbaren Objekt." : studioTool === "prompt" ? "Von deiner Idee zum vollständigen 3D-Modell." : studioTool === "lithophane" ? "Vom Foto zum leuchtenden Lithophan." : "Vom Bild zum druckbaren Objekt."}</h2>
-              <p>{studioTool === "text" ? "Gestalte saubere Schriftzüge und exportiere sie lokal als STL oder farbige 3MF." : studioTool === "prompt" ? "Beschreibe dein Objekt. Die KI optimiert die Konstruktion und erzeugt eine druckbare STL." : studioTool === "lithophane" ? "Helligkeit wird in Materialstärke übersetzt – flach oder sanft gewölbt und vollständig lokal." : "Wähle eine Vorlage, stelle deinen Druck ein und speichere das geprüfte Modell für deinen Slicer."}</p>
+              <p>{studioTool === "text" ? "Gestalte saubere Schriftzüge und exportiere sie lokal als STL oder farbige 3MF." : studioTool === "prompt" ? "Beschreibe dein Objekt. Die KI optimiert die Konstruktion und erzeugt eine druckbare STL." : studioTool === "lithophane" ? "Helligkeit wird in Materialstärke übersetzt – flach oder sanft gewölbt und vollständig lokal." : "Arbeite die Schritte links durch. Die 3D-Vorschau rechts bleibt dabei immer sichtbar."}</p>
             </div>
             {studioTool === "prompt" && !ai3dDialogOpen && (
               <div className="prompt-workspace-card">
@@ -678,12 +696,11 @@ export function App() {
             )}
             {studioTool !== "prompt" && (
               <>
-            <WorkflowSteps state={workflow} onSource={() => jumpTo("studio-source")} onSettings={() => jumpTo("studio-settings")} onPreview={() => jumpTo("studio-preview")} onExport={() => jumpTo("studio-export")} />
+            <div className="studio-workbench">
+              <div className="studio-editor" ref={workflowPanel} role="region" aria-label="Druckablauf" tabIndex={0}>
             {fileError && <div className="error-banner" role="alert"><strong>Das hat noch nicht geklappt</strong><span>{fileError}</span><button className="diagnostic-log-button" onClick={() => void window.desktop?.showDiagnosticLogs()}>Fehlerdetails öffnen</button><button onClick={() => setFileError(null)} aria-label="Fehlermeldung schließen"><X /></button></div>}
             {uploadStatus && !fileError && <div className="upload-status" role="status"><CheckCircle2 /> {uploadStatus}</div>}
-            <div className="studio-workbench">
-              <div className="studio-editor">
-                <section className="workflow-section source-section" id="studio-source" tabIndex={-1} aria-labelledby="source-title">
+                <section className={`workflow-section source-section workflow-${sectionState("source")}`} id="studio-source" tabIndex={-1} aria-labelledby="source-title" aria-current={sectionState("source") === "current" ? "step" : undefined} onFocusCapture={() => setActiveSection("source")} onPointerDown={() => setActiveSection("source")}>
                   <div className="section-heading"><span className="section-number">1</span><div><h3 id="source-title">{studioTool === "text" ? "Schriftzug gestalten" : "Vorlage wählen"}</h3><p>{file ? "Du kannst deine Vorlage jederzeit wechseln." : "Hier beginnt dein Druckprojekt."}</p></div></div>
                   <fieldset disabled={busy} className="workflow-fieldset">
                     <div className={preview ? "upload-card has-preview" : "upload-card"}>
@@ -704,7 +721,7 @@ export function App() {
                   </fieldset>
                   {file && <div className="source-file-info"><strong>{file.name}</strong><span>{file.width} × {file.height} {file.format === "svg" ? "SVG" : "px"} · {(file.size / 1_048_576).toFixed(1)} MB</span></div>}
                 </section>
-                <section className="workflow-section settings-section" id="studio-settings" tabIndex={-1} aria-labelledby="settings-title">
+                <section className={`workflow-section settings-section workflow-${sectionState("settings")}`} id="studio-settings" tabIndex={-1} aria-labelledby="settings-title" aria-current={sectionState("settings") === "current" ? "step" : undefined} onFocusCapture={() => setActiveSection("settings")} onPointerDown={() => setActiveSection("settings")}>
                   <div className="section-heading"><span className="section-number">2</span><div><h3 id="settings-title">Druck einstellen</h3><p>Ergebnisart, Maße und Farben festlegen.</p></div></div>
                   <fieldset disabled={busy} className="workflow-fieldset">
             <div className="conversion-options">
@@ -853,22 +870,28 @@ export function App() {
                   </fieldset>
             <div className="action-bar workflow-action">
               <div><Box size={20} /><div><strong>{busy ? "Dein Modell wird berechnet" : palettePending ? "Farben werden erkannt …" : resultStale ? "Änderungen übernehmen" : result ? "Vorschau ist auf dem aktuellen Stand" : file ? "Einstellungen fertig?" : "Vorlage fehlt noch"}</strong><span>{busy ? "Du kannst die Berechnung rechts abbrechen." : palettePending ? "Die Bildfarben werden für den Druck vorbereitet." : resultStale ? "Das bisherige Modell zeigt noch die alten Einstellungen." : result ? "Rechts prüfen und als Druckdatei speichern." : file ? "Erstelle jetzt die Vorschau und deine Druckdateien." : "Wähle oben ein Bild oder gestalte einen Schriftzug."}</span></div></div>
-              <button className="primary-button" disabled={!file || busy || palettePending} onClick={() => result && !resultStale ? jumpTo("studio-preview") : void generateRelief()}>{busy ? "Modell wird erstellt …" : palettePending ? "Farben werden erkannt …" : resultStale ? "Modell aktualisieren" : result ? "Zur Vorschau" : "Modell erstellen"} <ChevronRight size={18} /></button>
+              <button className="primary-button" disabled={!file || busy || palettePending} onClick={() => result && !resultStale ? jumpTo("studio-review") : void generateRelief()}>{busy ? "Modell wird erstellt …" : palettePending ? "Farben werden erkannt …" : resultStale ? "Modell aktualisieren" : result ? "Modell prüfen" : "Modell erstellen"} <ChevronRight size={18} /></button>
             </div>
                 </section>
-                <details className="project-help"><summary>Projekt oder Druckdatei – was ist der Unterschied?</summary><p>Mit „Projekt speichern“ oben sicherst du deine Vorlage und Einstellungen zum Weiterarbeiten. Die Druckdatei speicherst du nach der Modellprüfung rechts als 3MF oder STL.</p></details>
+                <section className={`workflow-section review-section export-panel workflow-${sectionState("review")}`} id="studio-review" tabIndex={-1} aria-labelledby="review-title" aria-current={sectionState("review") === "current" ? "step" : undefined} onFocusCapture={() => setActiveSection("review")} onPointerDown={() => setActiveSection("review")}>
+                  <div className="section-heading"><span className="section-number">3</span><div><h3 id="review-title">Modell prüfen</h3><p>Kontrolliere Form und Farben in der Vorschau rechts.</p></div></div>
+                  {result && !busy ? <>
+                    <ReliefResultSummary result={result} stale={resultStale} optimize={() => void repairAndRegenerate()} />
+                    <details className="print-estimate"><summary>Druckzeit & Material einschätzen</summary><SlicerAnalysisCard result={result} /></details>
+                    {!resultStale && <button className="workflow-next" onClick={() => jumpTo("studio-export")}>Weiter zum Speichern <ChevronRight size={16} /></button>}
+                  </> : <p className="workflow-help">{busy ? "Dein Modell wird gerade erstellt. Der Fortschritt erscheint rechts." : "Erstelle zuerst dein Modell in Schritt 2. Danach kannst du hier das Ergebnis prüfen."}</p>}
+                </section>
+                <section className={`workflow-section export-panel workflow-${sectionState("export")}`} id="studio-export" tabIndex={-1} aria-labelledby="export-title" aria-current={sectionState("export") === "current" ? "step" : undefined} onFocusCapture={() => setActiveSection("export")} onPointerDown={() => setActiveSection("export")}>
+                  <div className="section-heading"><span className="section-number">4</span><div><h3 id="export-title">Datei speichern</h3><p>Die fertige Druckdatei für deinen Slicer.</p></div></div>
+                  {result && !busy ? <ReliefExportPanel result={result} stale={resultStale} /> : <p className="workflow-help">Nach der Berechnung kannst du dein Modell hier als 3MF oder STL speichern.</p>}
+                </section>
+                <details className="project-help"><summary>Projekt oder Druckdatei – was ist der Unterschied?</summary><p>Mit „Projekt speichern“ oben sicherst du deine Vorlage und Einstellungen zum Weiterarbeiten. Die Druckdatei speicherst du in Schritt 4 als 3MF oder STL.</p></details>
               </div>
               <div className="studio-output">
-                <section className={`workflow-section preview-section${resultStale ? " is-stale" : ""}`} id="studio-preview" tabIndex={-1} aria-labelledby="preview-title">
-                  <div className="section-heading"><span className="section-number">3</span><div><h3 id="preview-title">Modell prüfen</h3><p>{busy ? "Die Vorschau entsteht gerade auf deinem Mac." : resultStale ? "Noch die bisherige Version – bitte links aktualisieren." : result ? "Ziehen zum Drehen · Scrollen zum Zoomen." : "Nach „Modell erstellen“ erscheint hier dein Ergebnis."}</p></div><span className={`model-status ${resultStale ? "changed" : result ? "ready" : ""}`}>{busy ? "Wird erstellt" : resultStale ? "Nicht aktuell" : result ? "Aktuell" : "Noch kein Modell"}</span></div>
+                <section className={`workflow-section preview-section${resultStale ? " is-stale" : ""}`} id="studio-preview" tabIndex={-1} aria-labelledby="preview-title" onFocusCapture={() => setActiveSection("review")} onPointerDown={() => setActiveSection("review")}>
+                  <div className="section-heading"><div><h3 id="preview-title">Deine 3D-Vorschau</h3><p>{busy ? "Die Vorschau entsteht gerade auf deinem Mac." : resultStale ? "Noch die bisherige Version – bitte links aktualisieren." : result ? "Ziehen zum Drehen · Scrollen zum Zoomen." : "Erstelle links dein Modell. Die Vorschau bleibt hier sichtbar."}</p></div><span className={`model-status ${resultStale ? "changed" : result ? "ready" : ""}`}>{busy ? "Wird erstellt" : resultStale ? "Nicht aktuell" : result ? "Aktuell" : "Noch kein Modell"}</span></div>
                   {busy ? <ReliefLoadingPreview progress={reliefProgress} onCancel={() => void cancelRelief()} /> : result ? <ReliefPreview result={result} /> : <ReliefPreviewPlaceholder ready={Boolean(file)} />}
                   {result?.options.pipelineKind === "coaster" && <p className="preview-print-note">Die Vorschau zeigt die fertige Motivseite. Für den Druck liegt diese Seite in der 3MF automatisch unten auf dem Druckbett.</p>}
-                </section>
-                <section className="workflow-section export-panel" id="studio-export" tabIndex={-1} aria-label="Datei speichern">
-                  {result && !busy ? <>
-                    <ReliefResultCard result={result} stale={resultStale} optimize={() => void repairAndRegenerate()} />
-                    <details className="print-estimate"><summary>Druckzeit & Material einschätzen</summary><SlicerAnalysisCard result={result} /></details>
-                  </> : <div className="export-placeholder"><span className="section-number">4</span><div><h3>Datei speichern</h3><p>{busy ? "Sobald das Modell fertig ist, kannst du es hier speichern." : "Erstelle und prüfe zuerst dein Modell. Danach speicherst du hier die Datei für deinen Slicer."}</p></div></div>}
                 </section>
               </div>
             </div>

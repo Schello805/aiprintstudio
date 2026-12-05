@@ -156,6 +156,17 @@
 - Fehlen Zertifikat oder Notarisierungszugang, wird kein unsicherer offizieller
   Release mehr erzeugt.
 
+## 0.31.65 – 2026-12-05
+
+- Studio in zwei unabhängige Bereiche geteilt: Der Ablauf links scrollt,
+  die große 3D-Vorschau bleibt rechts dauerhaft sichtbar.
+- Modellprüfung und Datei-Export sind eigene Abschnitte im linken Ablauf.
+  Nach der Berechnung springt dieser zur Modellprüfung, ohne die Vorschau zu verschieben.
+- Die zusätzliche Leiste mit den Schritten 1–4 entfällt. Der aktive Abschnitt
+  wird heller, erledigte und noch nicht verfügbare Bereiche werden dunkler dargestellt.
+- Die Vorschau bleibt auch in kleineren unterstützten App-Fenstern neben
+  den Einstellungen sichtbar; technische Details erweitern nur den linken Scrollbereich.
+
 ## 0.31.64 – 2026-12-05
 
 - Geführtes Studio mit vier Schritten und klar getrennten Bereichen für

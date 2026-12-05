@@ -670,22 +670,12 @@ footer { padding:17px 36px; border-top:1px solid #1c2028; display:flex; justify-
 .workspace:has(.studio-workbench) .intro { text-align:left; margin:18px 0; }
 .workspace:has(.studio-workbench) .intro h2 { font-size:23px; letter-spacing:-.035em; }
 .workspace:has(.studio-workbench) .intro p { max-width:none; margin:7px 0 0; font-size:12px; line-height:1.55; }
-.workflow-steps { display:block; margin:0 0 18px; }
-.workflow-steps ol { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:0; padding:0; list-style:none; }
-.workflow-step-button { width:100%; min-height:82px; display:flex; gap:10px; align-items:flex-start; padding:13px 12px; border:1px solid #2c343e; border-radius:11px; background:#10151c; color:#b3becb; text-align:left; cursor:pointer; }
-.workflow-step-button:disabled { cursor:default; }
-.workflow-step-number,.section-number { width:26px; height:26px; flex:0 0 26px; display:grid; place-items:center; border:1px solid #42533a; border-radius:8px; background:#1b2919; color:#b4ed94; font-size:12px; font-weight:800; }
-.workflow-step-content { min-width:0; }
-.workflow-step-content strong { display:block; font-size:12px; line-height:1.5; }
-.workflow-step-content small { display:block; margin-top:4px; color:#93a0ae; font-size:10px; line-height:1.5; }
-.workflow-step.current .workflow-step-button { border-color:#7ca862; background:#182418; box-shadow:inset 0 2px #a5f36d; }
-.workflow-step.current .workflow-step-content strong { color:#e4ffd4; }
-.workflow-step.locked .workflow-step-button { background:#0c1117; border-style:dashed; }
-.workflow-step.locked .workflow-step-number { color:#8090a1; border-color:#303b48; background:#151c25; }
-.workflow-step.available .workflow-step-button:hover,.workflow-step.complete .workflow-step-button:hover { border-color:#617b50; }
+.section-number { width:26px; height:26px; flex:0 0 26px; display:grid; place-items:center; border:1px solid #42533a; border-radius:8px; background:#1b2919; color:#b4ed94; font-size:12px; font-weight:800; }
 .studio-workbench { display:grid; grid-template-columns:minmax(360px,.9fr) minmax(390px,1.1fr); gap:18px; align-items:start; }
-.studio-editor,.studio-output { min-width:0; display:grid; gap:16px; }
-.studio-output { position:sticky; top:16px; }
+.studio-editor,.studio-output { min-width:0; min-height:0; }
+.studio-editor { position:relative; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:#52624c #10161d; padding:2px 10px 12px 2px; }
+.studio-editor>*+* { margin-top:16px; }
+.studio-output { display:flex; overflow:hidden; }
 .workflow-section { min-width:0; padding:17px; border:1px solid #2a333e; border-radius:15px; background:#0e141b; scroll-margin-top:16px; }
 .workflow-section:focus { outline:none; }
 .workflow-section:focus-visible { outline:2px solid #a5f36d; outline-offset:3px; }
@@ -747,8 +737,9 @@ footer { padding:17px 36px; border-top:1px solid #1c2028; display:flex; justify-
 .project-help { padding:3px 4px; }
 .project-help summary,.print-estimate summary,.result-technical-details summary { cursor:pointer; color:#aebfd0; padding:5px 0; font-size:11px; }
 .project-help p { margin:7px 0 0; }
-.preview-section { padding:15px; }
-.preview-section .preview-card { height:330px; border-radius:10px; }
+.preview-section { display:flex; flex-direction:column; flex:1; min-width:0; min-height:0; padding:15px; }
+.preview-section .preview-card { height:auto; flex:1; min-height:0; border-radius:10px; }
+.preview-section .section-heading,.preview-section .preview-print-note { flex-shrink:0; }
 .preview-section .section-heading { align-items:flex-start; }
 .preview-section .preview-placeholder span { color:#a1afbd; font-size:12px; line-height:1.65; }
 .preview-section .preview-placeholder strong { font-size:16px; }
@@ -791,13 +782,45 @@ footer { padding:17px 36px; border-top:1px solid #1c2028; display:flex; justify-
   .workspace:has(.studio-workbench) { width:calc(100% - 32px); }
   .studio-workbench { grid-template-columns:minmax(315px,.95fr) minmax(345px,1.05fr); gap:12px; }
   .workflow-section { padding:12px; }
-  .workflow-step-button { padding:11px 9px; gap:7px; }
-  .workflow-step-content small { font-size:9px; }
 }
-@media (max-width:1050px) {
-  .studio-workbench { grid-template-columns:1fr; }
-  .studio-output { position:static; }
-  .workflow-steps ol { grid-template-columns:repeat(2,minmax(0,1fr)); }
-}
-@media (max-height:820px) { .studio-output { position:static; } }
 @media (prefers-reduced-motion:reduce) { .workflow-action .primary-button { transition:none; } }
+
+/* Only the workflow scrolls; the preview occupies its own fixed pane. */
+.studio-main { overflow:hidden; }
+.studio-main>.workspace { display:flex; flex-direction:column; flex:1; min-height:0; margin-top:4px; margin-bottom:10px; }
+.studio-main .tool-context,.studio-main .intro { flex-shrink:0; }
+.studio-main .workspace .intro { margin:10px 0 14px; }
+.studio-main .workspace .intro h2 { font-size:20px; }
+.studio-main .studio-workbench { flex:1; min-height:0; grid-template-rows:minmax(0,1fr); align-items:stretch; }
+.studio-main>footer { flex-shrink:0; padding:8px 26px; font-size:8px; }
+.studio-editor:focus-visible { outline:2px solid #7e9fbd; outline-offset:-2px; border-radius:12px; }
+.workflow-section.workflow-complete { background:#0b1117; border-color:#293641; }
+.workflow-section.workflow-available { background:#101923; border-color:#354453; }
+.workflow-section.workflow-locked { background:#090e14; border-color:#222d38; }
+.workflow-section.workflow-locked .section-heading h3 { color:#a0aebb; }
+.workflow-section.workflow-locked .section-number { color:#7e8d9d; background:#131b24; border-color:#34404d; }
+.workflow-section.workflow-current { background:linear-gradient(145deg,#213024,#16231d); border-color:#83a665; box-shadow:inset 4px 0 #adf27e; }
+.workflow-section.workflow-current .section-heading h3 { color:#e7ffdb; }
+.workflow-section.workflow-current .section-number { background:#b3ed8d; border-color:#c1ffa0; color:#183011; }
+.workflow-section.workflow-current .section-heading p { color:#b5c8ae; }
+.workflow-section.workflow-current .conversion-options { background:none; }
+.workflow-section.workflow-complete .section-number { background:#17251c; color:#94bd86; }
+.workflow-help { margin:0; font-size:12px; line-height:1.6; color:#9babbc; }
+.workflow-next { display:flex; align-items:center; gap:8px; margin-top:15px; padding:9px 12px; border:1px solid #6c9255; border-radius:8px; background:#22351d; color:#d5ffc0; cursor:pointer; font-size:12px; font-weight:700; }
+.export-panel .result-review { display:block; margin:0; padding:0; border:0; background:none; }
+.export-panel .relief-export-panel { margin:0; padding:0; border:0; }
+.export-panel .export-intro { margin:0 0 8px; font-size:12px; line-height:1.6; color:#b6c5d5; }
+.studio-editor .upload-status { margin:0 0 14px; }
+.studio-editor .error-banner { margin-top:0; }
+.studio-main .preview-section .preview-tools { justify-content:center; }
+@media (max-width:1180px) {
+  .studio-main .workspace { width:calc(100% - 24px); }
+  .studio-main .studio-workbench { grid-template-columns:minmax(310px,.95fr) minmax(350px,1.05fr); gap:12px; }
+  .studio-main .preview-tools button,.studio-main .preview-tools select { padding:5px; font-size:8px; }
+}
+@media (max-height:780px) {
+  .studio-main .workspace .intro { margin:5px 0 9px; }
+  .studio-main .workspace .intro h2 { font-size:18px; }
+  .studio-main .topbar { padding-top:7px; }
+  .studio-main .preview-print-note { font-size:10px; margin-top:7px; line-height:1.4; }
+}

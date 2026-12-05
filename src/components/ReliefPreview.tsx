@@ -122,15 +122,14 @@ export function ReliefLoadingPreview({
   );
 }
 
-export function ReliefResultCard({ result, optimize, stale = false }: { result: NonNullable<ReliefResult>; optimize: () => void; stale?: boolean }) {
+type ReliefResultSummaryProps = { result: NonNullable<ReliefResult>; optimize: () => void; stale?: boolean };
+type ReliefExportPanelProps = { result: NonNullable<ReliefResult>; stale?: boolean };
+
+function ReliefResultSummaryContent({ result, optimize, stale = false }: ReliefResultSummaryProps) {
   const excellent = isExcellentReliefResult(result);
   const multicolor = result.options.colors.length > 1;
-  const recommendedFormat = multicolor ? "3MF" : "STL";
-  const formats = multicolor
-    ? [{ format: "3MF", path: result.threeMfPath }, { format: "STL", path: result.stlPath }]
-    : [{ format: "STL", path: result.stlPath }, { format: "3MF", path: result.threeMfPath }];
   return (
-    <section className={`result-card preview-result ${result.printability.status}${stale ? " stale" : ""}`} aria-label="Modellprüfung und Export">
+    <>
       <div className="result-summary">
         <div className="result-check"><CheckCircle2 /></div>
         <div className="result-copy">
@@ -149,20 +148,47 @@ export function ReliefResultCard({ result, optimize, stale = false }: { result: 
           {!excellent && <button className="optimize-button" disabled={stale} onClick={optimize}><Wrench /> Qualität vergleichen</button>}
         </div>
       </details>
-      <div className="export-section">
-        <div className="export-heading">
-          <h3>4 · Datei speichern</h3>
-          <p>Speichere das geprüfte Modell für deinen Slicer.</p>
-        </div>
-        <p className="export-format-help">3MF enthält Farben und Bauteile. STL enthält nur Geometrie.</p>
-        <div className="export-save-actions">
-          {formats.map(({ format, path }) => <div className="export-choice" key={`${format}-${path}`}>
-            <SaveExportButton path={path} label={`${format} speichern`} disabled={stale} variant={format === recommendedFormat ? "primary" : "secondary"} />
-            {format === recommendedFormat && <span className="export-recommended">{multicolor ? "Empfohlen für Farbdruck" : "Empfohlen für einfarbigen Druck"}</span>}
-          </div>)}
-        </div>
-        <p className="export-next-step">Danach die Datei im Slicer öffnen, Drucker und Material wählen und slicen.</p>
+    </>
+  );
+}
+
+export function ReliefResultSummary({ result, optimize, stale = false }: ReliefResultSummaryProps) {
+  return (
+    <section className={`result-card preview-result result-review ${result.printability.status}${stale ? " stale" : ""}`} aria-label="Modellprüfung">
+      <ReliefResultSummaryContent result={result} optimize={optimize} stale={stale} />
+    </section>
+  );
+}
+
+export function ReliefExportPanel({ result, stale = false }: ReliefExportPanelProps) {
+  const multicolor = result.options.colors.length > 1;
+  const recommendedFormat = multicolor ? "3MF" : "STL";
+  const formats = multicolor
+    ? [{ format: "3MF", path: result.threeMfPath }, { format: "STL", path: result.stlPath }]
+    : [{ format: "STL", path: result.stlPath }, { format: "3MF", path: result.threeMfPath }];
+  return (
+    <div className="export-section relief-export-panel">
+      <p className="export-intro">Speichere das geprüfte Modell für deinen Slicer.</p>
+      {stale && <p className="result-stale-notice" role="status">Aktualisiere zuerst das Modell in Schritt 2. Danach kannst du die neue Datei speichern.</p>}
+      <p className="export-format-help">3MF enthält Farben und Bauteile. STL enthält nur Geometrie.</p>
+      <div className="export-save-actions">
+        {formats.map(({ format, path }) => <div className="export-choice" key={`${format}-${path}`}>
+          <SaveExportButton path={path} label={`${format} speichern`} disabled={stale} variant={format === recommendedFormat ? "primary" : "secondary"} />
+          {format === recommendedFormat && <span className="export-recommended">{multicolor ? "Empfohlen für Farbdruck" : "Empfohlen für einfarbigen Druck"}</span>}
+        </div>)}
       </div>
+      <p className="export-next-step">Danach die Datei im Slicer öffnen, Drucker und Material wählen und slicen.</p>
+    </div>
+  );
+}
+
+/** Combined layout retained for callers that do not need separate workflow sections. */
+export function ReliefResultCard({ result, optimize, stale = false }: ReliefResultSummaryProps) {
+  return (
+    <section className={`result-card preview-result ${result.printability.status}${stale ? " stale" : ""}`} aria-label="Modellprüfung und Export">
+      <ReliefResultSummaryContent result={result} optimize={optimize} stale={stale} />
+      <div className="export-heading"><h3>4 · Datei speichern</h3></div>
+      <ReliefExportPanel result={result} stale={stale} />
     </section>
   );
 }
