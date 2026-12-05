@@ -156,6 +156,17 @@
 - Fehlen Zertifikat oder Notarisierungszugang, wird kein unsicherer offizieller
   Release mehr erzeugt.
 
+## 0.31.60 – 2026-12-05
+
+- Untersetzer bieten die Auswahl **Rund** oder **Rechteckig**. Runde Platten
+  verwenden einen Durchmesser, rechteckige Platten getrennte Breite und Höhe.
+- Das Motiv wird in beiden Formen ohne Verzerrung eingepasst. Die ebene
+  0,6-mm-Decklage und der Unterbau in Hintergrundfarbe bleiben erhalten.
+- Projekte und automatische Wiederherstellung speichern Form und Maße;
+  ältere Untersetzerprojekte bleiben rund.
+- Regressionstests prüfen rechteckige STL-/3MF-Exporte im Hoch- und Querformat,
+  quadratische Platten, die Farbdecklage und die gespeicherten Einstellungen.
+
 ## 0.31.59 – 2026-12-05
 
 - Untersetzerflächen sind in der Vorschau wieder nach außen ausgerichtet.

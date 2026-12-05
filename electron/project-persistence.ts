@@ -21,6 +21,7 @@ export const studioProjectSchema = z.object({
     colorMapping:z.array(z.number().int().min(0)).max(16).optional(), sideColorIndex:z.number().int().min(0),
     includeLogoBackground:z.boolean(), optimizeForStandardNozzle:z.boolean(), reduceTo250kTriangles:z.boolean(),
     productShape:z.enum(["source","rectangle","rounded","circle","shield","hexagon","heart"]).optional(),
+    coasterShape:z.enum(["circle","rectangle"]).optional(), coasterHeightMm:z.number().min(20).max(300).optional(),
     borderMm:z.number().min(0).max(12).optional(), holeDiameterMm:z.number().min(0).max(20).optional(), curveAngle:z.number().min(0).max(90).optional()
   }).passthrough().superRefine((s,ctx) => {
     if(s.sideColorIndex >= s.colors.length || s.colorCount !== s.colors.length || s.sourceColors.length !== s.colors.length || s.colorMapping?.some(i=>i>=s.colors.length)) {

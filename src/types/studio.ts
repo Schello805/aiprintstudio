@@ -65,6 +65,8 @@ export type StudioProject = {
     optimizeForStandardNozzle: boolean;
     reduceTo250kTriangles: boolean;
     productShape?: ProductShape;
+    coasterShape?: "circle" | "rectangle";
+    coasterHeightMm?: number;
     borderMm?: number;
     holeDiameterMm?: number;
     curveAngle?: number;
@@ -79,7 +81,7 @@ export type SettingsStatus = {
   depthModelAvailable: boolean;
 };
 
-export const RELIEF_ENGINE_VERSION = "2026-12-05-coaster-preview-v8";
+export const RELIEF_ENGINE_VERSION = "2026-12-05-coaster-shapes-v9";
 
 export const optimalResolution: Record<QualityProfile, number> = {
   fast: 192,
@@ -90,7 +92,7 @@ export const optimalResolution: Record<QualityProfile, number> = {
 };
 
 export const modeTooltips: Record<ProcessingMode, string> = {
-  coaster: "Erzeugt einen runden Untersetzer mit ebener Oberseite. Das Motiv liegt nur in den oberen 0,6 mm; der Körper darunter hat die Hintergrundfarbe.\nBei 0,2 mm Schichthöhe sind das drei Motivschichten.",
+  coaster: "Erzeugt einen runden oder rechteckigen Untersetzer mit ebener Oberseite. Das Motiv liegt nur in den oberen 0,6 mm; der Körper darunter hat die Hintergrundfarbe.\nBei 0,2 mm Schichthöhe sind das drei Motivschichten.",
   auto: "Analysiert das Bild und verwendet automatisch die hochwertigste passende Methode.\nBeispiel: Ein Wappen nutzt saubere Flächen, ein Foto die lokale KI-Tiefenschätzung.",
   vector: "Bewahrt geschlossene Innenflächen und ordnet Motivbereichen feste Höhen zu.\nBeispiel: Weiße Felder und Rollen innerhalb eines Wappens bleiben erhalten.",
   wordmark: "Für Logo-Schrift nutzt die App SVG-Pfade. PNG/JPG werden lokal nach SVG vektorisiert, echte SVG-Dateien liefern aber deutlich sauberere Schrift und Konturen.\nBeispiel: Die Innenräume von a, e, d, o und ö bleiben bei echten Pfaden am zuverlässigsten offen.",

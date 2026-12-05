@@ -111,6 +111,7 @@ interface Window {
     createRelief: (jobId: string, imagePath: string, options: {
       sourceName: string;
       widthMm: number;
+      coasterHeightMm: number;
       baseMm: number;
       reliefMm: number;
       resolution: number;
@@ -144,7 +145,7 @@ interface Window {
       heightMm: number;
       options: {
         sourceName: string;
-        widthMm: number; baseMm: number; reliefMm: number; resolution: number; invert: boolean;
+        widthMm: number; coasterHeightMm: number; baseMm: number; reliefMm: number; resolution: number; invert: boolean;
         profile: "fast" | "balanced" | "fine" | "photo" | "logo"; smoothing: number; detail: number;
         processingMode: "auto" | "vector" | "wordmark" | "depth" | "height" | "coaster";
         pipelineKind: "auto" | "emblem" | "wordmark" | "text" | "photo" | "lithophane" | "coaster";

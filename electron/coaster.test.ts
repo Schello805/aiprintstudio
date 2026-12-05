@@ -17,6 +17,7 @@ it("creates a round, flat colored coaster without stretching a rectangular logo"
     const palette = ["#000000", "#FF0000", "#FFFFFF", "#FFFF00"];
     const result = await createRelief(source, directory, validateIpcReliefOptions({
       processingMode: "coaster", pipelineKind: "coaster", baseMm: 3, widthMm: 100, reliefMm: 4, resolution: 96,
+      coasterHeightMm: 200, // A saved rectangular height must not turn a round coaster into an oval.
       colors: palette, sourceColors: palette, colorMapping: [0, 1, 2, 3], sideColorIndex: 0
     }));
     expect(result.widthMm).toBe(100);
@@ -79,6 +80,49 @@ it("creates a round, flat colored coaster without stretching a rectangular logo"
     expect(result.slicer.colorChanges).toBe(9);
     expect((await inspectSlicerCompatibility(stl, threeMf, { widthMm: 100, heightMm: 100, colorCount: 4 })).every(report => report.compatible)).toBe(true);
     expect(result.threeMfPath).toContain("untersetzer.3mf");
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it.each([[120, 80], [80, 120], [100, 100]])("creates a closed %s × %s mm rectangular coaster with an undistorted thin motif", async (widthMm, heightMm) => {
+  const directory = await mkdtemp(join(tmpdir(), "rectangular-coaster-"));
+  try {
+    const source = join(directory, "rectangular-logo.svg");
+    await writeFile(source, '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160"><rect width="240" height="160" fill="white"/><rect x="30" y="50" width="60" height="60" fill="red"/><rect x="120" y="50" width="60" height="60" fill="yellow"/></svg>');
+    const palette = ["#FF0000", "#FFFFFF", "#FFFF00"];
+    const result = await createRelief(source, directory, validateIpcReliefOptions({
+      pipelineKind: "coaster", processingMode: "coaster", shape: "rectangle", widthMm, coasterHeightMm: heightMm, baseMm: 3, resolution: 192,
+      sourceColors: palette, colors: palette, colorMapping: [0, 1, 2]
+    }));
+    expect(result.widthMm).toBe(widthMm);
+    expect(result.heightMm).toBe(heightMm);
+    expect(result.options.shape).toBe("rectangle");
+    expect(result.printability.estimatedVolumeCm3).toBeCloseTo(widthMm * heightMm * 3 / 1000, 5);
+    const positions = result.preview.positions;
+    const xs = positions.filter((_, i) => i % 3 === 0), ys = positions.filter((_, i) => i % 3 === 2);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(widthMm, 5);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(heightMm, 5);
+    const red = result.preview.colorParts.find(part => part.color === "#FF0000")!;
+    const points = red.indices.map(vertex => [positions[vertex * 3], positions[vertex * 3 + 2]]);
+    const motifWidth = Math.max(...points.map(p => p[0])) - Math.min(...points.map(p => p[0]));
+    const motifHeight = Math.max(...points.map(p => p[1])) - Math.min(...points.map(p => p[1]));
+    expect(motifWidth / motifHeight).toBeCloseTo(1, 1);
+    const stl = await readFile(result.stlPath), threeMf = await readFile(result.threeMfPath);
+    expect((await validateGeneratedExportBuffer(".stl", stl)).valid).toBe(true);
+    expect((await validateGeneratedExportBuffer(".3mf", threeMf)).valid).toBe(true);
+    expect((await inspectSlicerCompatibility(stl, threeMf, { widthMm, heightMm, colorCount: 3 })).every(report => report.compatible)).toBe(true);
+    const archive = await JSZip.loadAsync(threeMf);
+    const model = await archive.file("3D/3dmodel.model")!.async("string");
+    let combinedVolume = 0;
+    for (const [object] of model.matchAll(/<object\b[^>]*>[\s\S]*?<\/object>/g)) {
+      if (!object.includes("<mesh>")) continue;
+      const vertices = [...object.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g)].map(m => m.slice(1).map(Number) as [number, number, number]);
+      const triangles = [...object.matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"/g)].map(m => m.slice(1).map(Number) as [number, number, number]);
+      combinedVolume += estimateMeshVolume({ vertices, triangles });
+      expect(Math.min(...vertices.map(v => v[2]))).toBeCloseTo(object.includes('pindex="1"') ? 0 : 2.4, 5);
+      expect(Math.max(...vertices.map(v => v[2]))).toBe(3);
+    }
+    expect(combinedVolume).toBeCloseTo(widthMm * heightMm * 3, 1);
+    expect(JSON.parse(await archive.file("Metadata/project_settings.config")!.async("string")).filament_colour).toEqual(palette);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

@@ -64,6 +64,7 @@ export type ReliefOptions = {
   /** Ursprünglicher Uploadname; temporäre Recovery-Pfade dürfen nie Exportnamen werden. */
   sourceName: string;
   widthMm: number;
+  coasterHeightMm: number;
   baseMm: number;
   reliefMm: number;
   resolution: number;
@@ -137,6 +138,7 @@ export type ReliefProgress = {
 const safeDefaults: ReliefOptions = {
   sourceName: "",
   widthMm: 100,
+  coasterHeightMm: 100,
   baseMm: 1.6,
   reliefMm: 4,
   resolution: 256,
@@ -650,6 +652,7 @@ export async function createRelief(
 function validateOptions(options: ReliefOptions): ReliefOptions {
   if (typeof options.sourceName !== "string" || options.sourceName.length > 255) throw new Error("Der ursprüngliche Dateiname ist ungültig.");
   if (options.widthMm < 20 || options.widthMm > 300) throw new Error("Die Breite muss zwischen 20 und 300 mm liegen.");
+  if (!Number.isFinite(options.coasterHeightMm) || options.coasterHeightMm < 20 || options.coasterHeightMm > 300) throw new Error("Die Untersetzerhöhe muss zwischen 20 und 300 mm liegen.");
   if (options.baseMm < 0.8 || options.baseMm > 10) throw new Error("Die Grundplatte muss zwischen 0,8 und 10 mm liegen.");
   if (options.reliefMm < 0.5 || options.reliefMm > 20) throw new Error("Die Reliefhöhe muss zwischen 0,5 und 20 mm liegen.");
   if (options.resolution < 32 || options.resolution > 512) throw new Error("Die Auflösung muss zwischen 32 und 512 liegen.");

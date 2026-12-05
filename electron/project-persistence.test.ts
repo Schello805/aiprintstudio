@@ -20,6 +20,15 @@ it.each(["image","text","lithophane"])("round-trips %s with original SVG bytes a
 it("rejects invalid settings instead of crashing the renderer",async()=>{
  const input=await project();input.settings.sideColorIndex=99;expect(()=>parseStudioProject(input)).toThrow();
 });
+it.each(["circle", "rectangle"])("persists the %s coaster shape and rectangular height", async coasterShape => {
+ const input=await project();
+ const settings={...input.settings,processingMode:"coaster",coasterShape,coasterHeightMm:80};
+ const restored=parseStudioProject(JSON.parse(JSON.stringify({...input,settings})));
+ expect(restored.settings.coasterShape).toBe(coasterShape);
+ expect(restored.settings.coasterHeightMm).toBe(80);
+ expect(()=>parseStudioProject({...input,settings:{...settings,coasterHeightMm:0}})).toThrow();
+ expect(()=>parseStudioProject({...input,settings:{...settings,coasterShape:"triangle"}})).toThrow();
+});
 it("loads legacy raster-only projects with the actual source format",async()=>{
  const dir=await mkdtemp(join(tmpdir(),"project-legacy-"));
  try{const input=await project();delete (input.source as {originalDataUrl?:string}).originalDataUrl;const restored=await restoreProjectSource(input,dir);expect(restored.source.format).toBe("png");}

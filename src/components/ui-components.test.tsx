@@ -111,6 +111,7 @@ describe("UI-Komponenten und Studio-Hilfsfunktionen", () => {
       options: {
         sourceName: "test.png",
         widthMm: 100,
+        coasterHeightMm: 100,
         baseMm: 1.6,
         reliefMm: 4,
         resolution: 256,

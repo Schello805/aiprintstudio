@@ -10,6 +10,8 @@ describe("ipc-validation", () => {
   it("accepts valid partial relief options and rejects invalid fields", () => {
     const valid = validateIpcReliefOptions({
       widthMm: 120,
+      coasterHeightMm: 80,
+      shape: "rectangle",
       baseMm: 1.6,
       reliefMm: 4,
       profile: "logo",
@@ -17,8 +19,10 @@ describe("ipc-validation", () => {
       colors: ["#112233", "#FFFFFF"]
     });
     expect(valid.widthMm).toBe(120);
+    expect(valid.coasterHeightMm).toBe(80);
 
     expect(() => validateIpcReliefOptions({ widthMm: 5 })).toThrow(/Breite/);
+    for (const coasterHeightMm of [NaN, Infinity, 19, 301]) expect(() => validateIpcReliefOptions({ coasterHeightMm })).toThrow();
     expect(() => validateIpcReliefOptions({ colors: ["red"] })).toThrow(/Farbpalette/);
     expect(() => validateIpcReliefOptions({ unknownField: true })).toThrow();
   });

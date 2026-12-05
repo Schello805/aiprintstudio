@@ -104,6 +104,8 @@ export function App() {
   const [raiseLightAreas, setRaiseLightAreas] = useState(false);
   const [profile, setProfile] = useState<QualityProfile>("balanced");
   const [widthMm, setWidthMm] = useState(100);
+  const [coasterShape, setCoasterShape] = useState<"circle" | "rectangle">("circle");
+  const [coasterHeightMm, setCoasterHeightMm] = useState(100);
   const [baseMm, setBaseMm] = useState(1.6);
   const [reliefMm, setReliefMm] = useState(4);
   const [smoothing, setSmoothing] = useState(2);
@@ -307,6 +309,7 @@ export function App() {
       const request: Parameters<NonNullable<typeof window.desktop>["createRelief"]>[2] = {
         sourceName: file.name,
         widthMm,
+        coasterHeightMm,
         baseMm: (isCoaster || studioTool === "lithophane" || textWithBaseplate) ? baseMm : 1.6,
         reliefMm,
         resolution: effectiveResolution,
@@ -323,7 +326,7 @@ export function App() {
         colorMapping: multicolorEnabled ? colorMapping : [],
         sideColorIndex: multicolorEnabled ? bodyColorIndex : 0,
         outputMode: studioTool === "lithophane" ? "lithophane" : "relief",
-        shape: isCoaster ? "circle" : (studioTool === "lithophane" || textWithBaseplate) ? productShape : "source",
+        shape: isCoaster ? coasterShape : (studioTool === "lithophane" || textWithBaseplate) ? productShape : "source",
         borderMm: textWithBaseplate ? borderMm : (studioTool === "lithophane" ? borderMm : 0),
         borderHeightMm: borderMm > 0 ? reliefMm : 0,
         holeDiameterMm: studioTool === "lithophane" ? holeDiameterMm : 0,
@@ -455,7 +458,7 @@ export function App() {
         widthMm, baseMm, reliefMm, smoothing, detail, processingMode, profile, raiseLightAreas,
         multicolorEnabled, colorCount, sourceColors, colors, colorMapping, sideColorIndex,
         includeLogoBackground, optimizeForStandardNozzle,
-        reduceTo250kTriangles, productShape, borderMm, holeDiameterMm, curveAngle
+        reduceTo250kTriangles, productShape, coasterShape, coasterHeightMm, borderMm, holeDiameterMm, curveAngle
       }
     };
   }
@@ -473,13 +476,13 @@ export function App() {
           widthMm, baseMm, reliefMm, smoothing, detail, processingMode, profile, raiseLightAreas,
           multicolorEnabled, colorCount, sourceColors, colors, colorMapping, sideColorIndex,
           includeLogoBackground, optimizeForStandardNozzle, reduceTo250kTriangles,
-          productShape, borderMm, holeDiameterMm, curveAngle
+          productShape, coasterShape, coasterHeightMm, borderMm, holeDiameterMm, curveAngle
         }
       };
       if (project) void window.desktop?.saveRecovery(project).catch(() => undefined);
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [file, studioTool, widthMm, baseMm, reliefMm, smoothing, detail, processingMode, profile, raiseLightAreas, multicolorEnabled, colorCount, sourceColors, colors, colorMapping, sideColorIndex, includeLogoBackground, optimizeForStandardNozzle, reduceTo250kTriangles, productShape, borderMm, holeDiameterMm, curveAngle]);
+  }, [file, studioTool, widthMm, baseMm, reliefMm, smoothing, detail, processingMode, profile, raiseLightAreas, multicolorEnabled, colorCount, sourceColors, colors, colorMapping, sideColorIndex, includeLogoBackground, optimizeForStandardNozzle, reduceTo250kTriangles, productShape, coasterShape, coasterHeightMm, borderMm, holeDiameterMm, curveAngle]);
 
   function applyProject(loaded: StudioProject, message: string) {
     paletteLoader.current.cancel();
@@ -493,6 +496,7 @@ export function App() {
     setColorMapping(settings.colorMapping ?? settings.colors.map((_, index) => index));
     setIncludeLogoBackground(settings.includeLogoBackground);
     setProductShape(settings.productShape ?? "source"); setBorderMm(settings.borderMm ?? 0);
+    setCoasterShape(settings.coasterShape ?? "circle"); setCoasterHeightMm(settings.coasterHeightMm ?? 100);
     setHoleDiameterMm(settings.holeDiameterMm ?? 0); setCurveAngle(settings.curveAngle ?? 0);
     setResult(null); setFileError(null); setUploadStatus(message);
   }
@@ -701,8 +705,15 @@ export function App() {
                 </div>
               </div> : studioTool === "text" ? <div className="text-quality-summary"><Type /><div><strong>Saubere Schriftkonturen automatisch aktiv</strong><span>Die App verwendet die lokale Logo-Engine mit hoher Konturauflösung.</span></div></div> : <div className="text-quality-summary"><Layers3 /><div><strong>Lithophan-Profil automatisch aktiv</strong><span>Dunkle Bildbereiche werden stabiler und lichtundurchlässiger aufgebaut.</span></div></div>}
               <>
+                  {isCoaster && <div className="product-options coaster-options">
+                    <div className="product-shape-row">
+                      <span>UNTERSETZERFORM</span>
+                      <div>{(["circle", "rectangle"] as const).map(shape => <button key={shape} className={coasterShape === shape ? "selected" : ""} aria-pressed={coasterShape === shape} onClick={() => setCoasterShape(shape)}>{shape === "circle" ? "Rund" : "Rechteckig"}</button>)}</div>
+                    </div>
+                  </div>}
                   <div className="parameter-grid essential-parameters">
-                    <NumberField label={isCoaster ? "DURCHMESSER" : "BREITE"} tooltip={isCoaster ? "Außendurchmesser des runden Untersetzers." : parameterTooltips.width} value={widthMm} unit="mm" min={20} max={300} step={5} setValue={setWidthMm} />
+                    <NumberField label={isCoaster && coasterShape === "circle" ? "DURCHMESSER" : "BREITE"} tooltip={isCoaster ? coasterShape === "circle" ? "Außendurchmesser des runden Untersetzers." : "Außenbreite des rechteckigen Untersetzers. Das Motiv wird ohne Verzerrung eingepasst." : parameterTooltips.width} value={widthMm} unit="mm" min={20} max={300} step={5} setValue={setWidthMm} />
+                    {isCoaster && coasterShape === "rectangle" && <NumberField label="HÖHE" tooltip="Außenhöhe des rechteckigen Untersetzers. Für ein Quadrat Breite und Höhe gleich wählen." value={coasterHeightMm} unit="mm" min={20} max={300} step={5} setValue={setCoasterHeightMm} />}
                     {(studioTool === "lithophane" || (studioTool === "text" && includeLogoBackground)) && (
                       <NumberField label="PLATTENSTÄRKE" tooltip="Stärke der Grundplatte unter dem Schriftzug." value={baseMm} unit="mm" min={0.8} max={10} step={0.2} setValue={setBaseMm} />
                     )}

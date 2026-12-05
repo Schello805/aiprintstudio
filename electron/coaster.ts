@@ -20,13 +20,18 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
   const backgroundSourceIndex = sourceColors.reduce((best, color, index) => lightness(color) > lightness(sourceColors[best]) ? index : best, 0);
   const backgroundIndex = options.colorMapping[backgroundSourceIndex] ?? backgroundSourceIndex;
   const background = sourceColors[backgroundSourceIndex];
-  const resolution = options.resolution, cellColumns = resolution - 1;
+  const shape = options.shape === "rectangle" ? "rectangle" : "circle";
+  const heightMm = shape === "rectangle" ? options.coasterHeightMm : options.widthMm;
+  const longestSide = Math.max(options.widthMm, heightMm);
+  const columns = Math.max(2, Math.round(options.resolution * options.widthMm / longestSide));
+  const rows = Math.max(2, Math.round(options.resolution * heightMm / longestSide));
+  const cellColumns = columns - 1, cellRows = rows - 1;
   const motifDepth = Math.min(coasterMotifDepthMm, options.baseMm - 0.2);
   const motifBottom = options.baseMm - motifDepth;
-  options = { ...options, sideColorIndex: backgroundIndex, shape: "circle", includeBackground: true, borderMm: 0, borderHeightMm: 0, holeDiameterMm: 0, curveAngle: 0 };
+  options = { ...options, sideColorIndex: backgroundIndex, shape, includeBackground: true, borderMm: 0, borderHeightMm: 0, holeDiameterMm: 0, curveAngle: 0 };
   onProgress({ phase: "Motivfarben lesen", detail: "Hintergrundfarbe und dünne Farbdecklage werden vorbereitet …", progress: 18 });
-  const rgba = await sharp(imagePath).rotate().resize(resolution, resolution, { fit: "contain", background }).flatten({ background }).ensureAlpha().raw().toBuffer();
-  const assignments = buildColorCellAssignments(rgba, Array(cellColumns ** 2).fill(true), resolution, resolution, sourceColors)
+  const rgba = await sharp(imagePath).rotate().resize(columns, rows, { fit: "contain", background }).flatten({ background }).ensureAlpha().raw().toBuffer();
+  const assignments = buildColorCellAssignments(rgba, Array(cellColumns * cellRows).fill(true), columns, rows, sourceColors)
     .map(index => options.colorMapping[index] ?? index);
   const module = await getManifold();
   const resources: Array<{ delete: () => void }> = [];
@@ -43,8 +48,9 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
   let fullMesh: Mesh;
   const volumes: MaterialVolume[] = [];
   try {
-    const circle = track(module.CrossSection.circle(options.widthMm / 2, 256));
-    const outer = track(circle.translate([options.widthMm / 2, options.widthMm / 2]));
+    const outer = shape === "rectangle"
+      ? track(module.CrossSection.square([options.widthMm, heightMm]))
+      : track(track(module.CrossSection.circle(options.widthMm / 2, 256)).translate([options.widthMm / 2, heightMm / 2]));
     const full = track(outer.extrude(options.baseMm));
     fullMesh = extractSolidMesh(full.getMesh());
     // Keep colored pockets clear of the outer wall. A pocket ending exactly
@@ -56,14 +62,14 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
     onProgress({ phase: "Farbschichten aufbauen", detail: `Motiv ${motifDepth.toFixed(1).replace(".", ",")} mm tief; darunter durchgehend Hintergrundfarbe …`, progress: 44 });
     for (let material = 0; material < colors.length; material += 1) {
       if (material === backgroundIndex) continue;
-      const paddedSize = cellColumns + 2;
-      const mask = Array(paddedSize ** 2).fill(0) as number[];
-      for (let y = 0; y < cellColumns; y += 1) for (let x = 0; x < cellColumns; x += 1) {
-        mask[(y + 1) * paddedSize + x + 1] = Number(assignments[y * cellColumns + x] === material);
+      const paddedColumns = cellColumns + 2, paddedRows = cellRows + 2;
+      const mask = Array(paddedColumns * paddedRows).fill(0) as number[];
+      for (let y = 0; y < cellRows; y += 1) for (let x = 0; x < cellColumns; x += 1) {
+        mask[(y + 1) * paddedColumns + x + 1] = Number(assignments[y * cellColumns + x] === material);
       }
-      const contour = contours().size([paddedSize, paddedSize]).thresholds([0.5])(mask)[0];
+      const contour = contours().size([paddedColumns, paddedRows]).thresholds([0.5])(mask)[0];
       const polygons = contour.coordinates.flatMap(polygon => polygon.map(ring => ring.map(([x, y]) => [
-        (x - 1) * options.widthMm / cellColumns, (y - 1) * options.widthMm / cellColumns
+        (x - 1) * options.widthMm / cellColumns, (y - 1) * heightMm / cellRows
       ] as [number, number])));
       if (!polygons.length) continue;
       const section = track(new module.CrossSection(polygons, "EvenOdd"));
@@ -85,24 +91,24 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
     volumes.unshift({ mesh: readSolid(body), material: backgroundIndex, name: "Hintergrund & Unterbau" });
   } finally { for (const resource of resources.reverse()) resource.delete(); }
 
-  const exportMesh = (await prepareMeshForExport(orientMeshLikePreview(fullMesh, options.widthMm))).mesh;
+  const exportMesh = (await prepareMeshForExport(orientMeshLikePreview(fullMesh, heightMm))).mesh;
   const exportParts: MaterialVolume[] = [];
   const previewMesh: Mesh = { vertices: [], triangles: [] }, previewMaterials: number[] = [];
   for (const volume of volumes) {
-    const mesh = (await prepareMeshForExport(orientMeshLikePreview(volume.mesh, options.widthMm))).mesh;
+    const mesh = (await prepareMeshForExport(orientMeshLikePreview(volume.mesh, heightMm))).mesh;
     exportParts.push({ ...volume, mesh });
     const offset = previewMesh.vertices.length;
     // Undo export's image-axis reflection for both positions and winding.
     // Restoring only positions turns the preview inside out and exposes the
     // coplanar bottom face to the print-bed grid.
-    const restored = orientMeshLikePreview(mesh, options.widthMm);
+    const restored = orientMeshLikePreview(mesh, heightMm);
     for (const vertex of restored.vertices) previewMesh.vertices.push(vertex);
     for (const triangle of restored.triangles) {
       previewMesh.triangles.push(triangle.map(index => index + offset) as [number, number, number]);
       previewMaterials.push(volume.material);
     }
   }
-  const preview = buildCanonicalMeshPreview(previewMesh, options.widthMm, options.widthMm, previewMaterials, colors);
+  const preview = buildCanonicalMeshPreview(previewMesh, options.widthMm, heightMm, previewMaterials, colors);
   onProgress({ phase: "Exportieren", detail: "Geschlossene Materialvolumen mit fester Motivtiefe werden als 3MF gespeichert …", progress: 86 });
   const stl = encodeBinaryStl(exportMesh, "AI Print Studio Coaster");
   const threeMf = await encodeVolumeThreeMf(exportMesh, exportParts, colors, backgroundIndex);
@@ -122,7 +128,7 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
   const heightmap = await sharp(Buffer.alloc(256 ** 2, 255), { raw: { width: 256, height: 256, channels: 1 } }).png().toBuffer();
   onProgress({ phase: "Fertig", detail: "Dünne Motivschicht und einfarbiger Unterbau sind geprüft.", progress: 100 });
   return {
-    stlPath, threeMfPath, vertexCount: previewMesh.vertices.length, triangleCount, widthMm: options.widthMm, heightMm: options.widthMm, options,
+    stlPath, threeMfPath, vertexCount: previewMesh.vertices.length, triangleCount, widthMm: options.widthMm, heightMm, options,
     geometryValidation, contourQuality: analyseContourQuality(exportMesh, options.nozzleMm),
     printability: { score: thin ? 75 : 100, status: thin ? "warning" : "ready", issues: [thin ? "Untersetzer dünner als 1,2 mm." : "Keine offensichtlichen Druckprobleme erkannt."], estimatedVolumeCm3: volumeCm3, checks: [
       { label: "Unterbau", status: "ok", detail: `${motifBottom.toFixed(1)} mm in Hintergrundfarbe.` },

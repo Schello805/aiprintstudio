@@ -8,6 +8,7 @@ const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Die Farbpalette en
 export const partialReliefOptionsSchema = z.object({
   sourceName: z.string().max(255, "Der ursprüngliche Dateiname ist ungültig.").optional(),
   widthMm: z.number().finite().min(20, "Die Breite muss zwischen 20 und 300 mm liegen.").max(300, "Die Breite muss zwischen 20 und 300 mm liegen.").optional(),
+  coasterHeightMm: z.number().finite().min(20, "Die Untersetzerhöhe muss zwischen 20 und 300 mm liegen.").max(300, "Die Untersetzerhöhe muss zwischen 20 und 300 mm liegen.").optional(),
   baseMm: z.number().finite().min(0.8, "Die Grundplatte muss zwischen 0,8 und 10 mm liegen.").max(10, "Die Grundplatte muss zwischen 0,8 und 10 mm liegen.").optional(),
   reliefMm: z.number().finite().min(0.5, "Die Reliefhöhe muss zwischen 0,5 und 20 mm liegen.").max(20, "Die Reliefhöhe muss zwischen 0,5 und 20 mm liegen.").optional(),
   resolution: z.number().int().min(32, "Die Auflösung muss zwischen 32 und 512 liegen.").max(512, "Die Auflösung muss zwischen 32 und 512 liegen.").optional(),
