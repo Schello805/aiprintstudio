@@ -188,7 +188,7 @@ export function Footer({ version, openLegal }: { version: string; openLegal: (pa
     <footer>
       <p>Quellcode für nichtkommerzielle Nutzung · Michael Schellenberger</p>
       <div className="footer-links">
-        <span className="footer-cost"><strong>0,00 €</strong> lokal · keine API-Kosten</span>
+        <span className="footer-cost" title="Material, Strom und Druckerverschleiß sind nicht als Geldbetrag berechnet. Geschätzte KI-Kosten stehen separat bei Prompt zu 3D."><strong>Druckkosten</strong> nicht berechnet</span>
         <button onClick={() => openLegal("imprint")}>Impressum</button>
         <button onClick={() => openLegal("privacy")}>Datenschutz</button>
         <button onClick={() => openLegal("cookies")}>Cookiehinweise</button>

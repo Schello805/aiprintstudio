@@ -65,6 +65,9 @@ describe("UI-Komponenten und Studio-Hilfsfunktionen", () => {
     const footerHtml = renderToStaticMarkup(<Footer version="0.31.45" openLegal={vi.fn()} />);
     expect(footerHtml).toContain("Impressum");
     expect(footerHtml).toContain("Datenschutz");
+    expect(footerHtml).toContain("Druckkosten");
+    expect(footerHtml).toContain("nicht berechnet");
+    expect(footerHtml).not.toContain("0,00 €");
 
     const legalHtml = renderToStaticMarkup(<LegalView page="privacy" onClose={vi.fn()} version="0.31.45" />);
     expect(legalHtml).toContain("Datenschutz");

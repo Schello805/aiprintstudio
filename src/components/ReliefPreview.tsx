@@ -5,13 +5,18 @@ import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import { SettingTooltip } from "../SettingTooltip";
 import { isExcellentReliefResult, type ReliefResult } from "../types/studio";
+import { defaultPreviewBackground } from "../domain/preview-background";
 import { SaveExportButton } from "./CommonControls";
 
 export function ReliefPreview({ result }: { result: NonNullable<ReliefResult> }) {
   const modelSize = Math.max(result.widthMm, result.heightMm);
   const [materialView, setMaterialView] = useState<"original" | "white" | "black" | "gold" | "light" | "normals" | "wireframe">(result.options.outputMode === "lithophane" ? "light" : "original");
   const [showGrid, setShowGrid] = useState(true);
-  const [previewBackground, setPreviewBackground] = useState<"dark" | "light">("dark");
+  const [backgroundOverride, setBackgroundOverride] = useState<{ key: string; value: "dark" | "light" } | null>(null);
+  const backgroundKey = `${result.stlPath}:${materialView}`;
+  const previewBackground = backgroundOverride?.key === backgroundKey
+    ? backgroundOverride.value
+    : defaultPreviewBackground(materialView, result.preview.colorParts);
   const [autoRotate, setAutoRotate] = useState(false);
   const [cameraRevision, setCameraRevision] = useState(0);
   const geometries = useMemo(() => {
@@ -80,7 +85,7 @@ export function ReliefPreview({ result }: { result: NonNullable<ReliefResult> })
         <button className={showGrid ? "active" : ""} onClick={() => setShowGrid((current) => !current)}>Druckbett</button>
         <button
           className={previewBackground === "light" ? "active" : ""}
-          onClick={() => setPreviewBackground((current) => current === "dark" ? "light" : "dark")}
+          onClick={() => setBackgroundOverride({ key: backgroundKey, value: previewBackground === "dark" ? "light" : "dark" })}
           title="Wechselt nur den Hintergrund der Vorschau. Der Export bleibt unverändert."
         >Hintergrund: {previewBackground === "dark" ? "Schwarz" : "Weiß"}</button>
         <button onClick={() => setCameraRevision((current) => current + 1)}>Kamera zurücksetzen</button>

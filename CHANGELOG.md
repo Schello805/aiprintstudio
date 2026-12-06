@@ -156,6 +156,15 @@
 - Fehlen Zertifikat oder Notarisierungszugang, wird kein unsicherer offizieller
   Release mehr erzeugt.
 
+## 0.31.66 – 2026-12-06
+
+- Die Fußzeile zeigt keine fest eingetragenen 0,00 € mehr. Sie kennzeichnet
+  Druckkosten als nicht berechnet; KI-Anfragekosten bleiben separat im KI-Dialog.
+- Schwarzes PLA und überwiegend dunkle Originalmodelle erhalten automatisch
+  einen weißen Vorschauhintergrund. Manuelles Umschalten bleibt möglich.
+- Ein neues Modell oder eine andere Materialansicht erhält wieder den
+  passenden Standardhintergrund. Exportfarben bleiben unverändert.
+
 ## 0.31.65 – 2026-12-05
 
 - Studio in zwei unabhängige Bereiche geteilt: Der Ablauf links scrollt,
