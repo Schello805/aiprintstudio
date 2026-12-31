@@ -505,7 +505,8 @@ export function App() {
   useEffect(()=>{
     if(rebuild.current){rebuild.current=false;void generateRelief();}
   });
-  const scale=result?Math.min(1,bed[0]/result.widthMm,bed[1]/result.heightMm):1;
+  const upright=result?.facts?.footprint;
+  const scale=result?Math.min(1,bed[0]/(upright?.width??result.widthMm),bed[1]/(upright?.depth??result.heightMm),upright?bed[2]/result.facts!.height:1):1;
   const tooLarge=scale<1 || (result?.facts?.height??0)>bed[2];
   const fitWidth=Math.floor(widthMm*scale),fitHeight=Math.floor(coasterHeightMm*scale);
   const canFit=scale<1 && fitWidth>=20 && (!(isCoaster && coasterShape==="rectangle") || fitHeight>=20);
@@ -513,7 +514,7 @@ export function App() {
   const merge=multicolorEnabled && similar.length<colors.length;
   const usedColors=colors.filter((_,i)=>i===bodyColorIndex || result?.facts?.fractions[i]);
   const narrow=result?.facts?.narrow || !!result?.facts?.fine;
-  const enlarge=narrow && !tooLarge && widthMm*1.25<=Math.min(300,bed[0]) && (result?.heightMm??0)*1.25<=bed[1] && (!isCoaster || coasterShape!=="rectangle" || coasterHeightMm*1.25<=300);
+  const enlarge=narrow && !tooLarge && widthMm*1.25<=Math.min(300,bed[0]) && (upright?.depth??result?.heightMm??0)*1.25<=bed[1] && (!upright || result!.facts!.height*1.25<=bed[2]) && (!isCoaster || coasterShape!=="rectangle" || coasterHeightMm*1.25<=300);
 
   async function repairAndRegenerate() {
     await generateRelief(true);
@@ -858,7 +859,7 @@ export function App() {
                       <button aria-pressed={borderMm>0} className={borderMm > 0 ? "selected" : ""} onClick={() => setBorderMm((current) => current > 0 ? 0 : 2)}><Layers3 /><span><strong>Rahmen</strong><small>{borderMm > 0 ? `${borderMm} mm aktiv` : "Ohne Rand"}</small></span><span className="toggle-track"><span /></span></button>
                       <button aria-pressed={holeDiameterMm>0} className={holeDiameterMm > 0 ? "selected" : ""} onClick={() => setHoleDiameterMm((current) => current > 0 ? 0 : 5)}><Box /><span><strong>Aufhängeloch</strong><small>{holeDiameterMm > 0 ? `${holeDiameterMm} mm mittig oben` : "Deaktiviert"}</small></span><span className="toggle-track"><span /></span></button>
                     </div>
-                    {studioTool === "lithophane" && <label className="curve-control"><span><strong>Wölbung</strong><small>{curveAngle}° · {curveAngle ? "Drucklage im Slicer prüfen" : "Flache Platte"}</small></span><input type="range" min="0" max="90" step="5" value={curveAngle} onChange={(event) => setCurveAngle(Number(event.target.value))} /></label>}
+                    {studioTool === "lithophane" && <label className="curve-control"><span><strong>Wölbung</strong><small>{curveAngle}° · {curveAngle ? "Gewölbt · stehend" : "Gerade · stehend"}</small></span><input type="range" min="0" max="90" step="5" value={curveAngle} onChange={(event) => setCurveAngle(Number(event.target.value))} /></label>}
                   </div>}
                   <div className="compact-option-grid">
                   {processingMode === "wordmark" && (
@@ -935,7 +936,7 @@ export function App() {
                     {!resultStale && <div className="print-plan">
                       {isCoaster && !economy && layer<0.3 && result.slicer.colorChanges>0 && <button className="workflow-next" onClick={()=>{setEconomy(true);rebuild.current=true;}}>Auf zwei Farbschichten reduzieren · geringere Deckkraft möglich</button>}
                       <strong>Druckprüfung · {result.options.colors.length || 1} {result.options.colors.length>1?"Filamente":"Filament"}</strong>
-                      <span>{result.geometryValidation.valid?"✓ Geschlossene Geometrie":"⚠ Geometrie prüfen"} · {isCoaster?"Motiv unten":studioTool==="lithophane" && curveAngle?"Gewölbt · Drucklage prüfen":"Grundfläche unten"}</span>
+                      <span>{result.geometryValidation.valid?"✓ Geschlossene Geometrie":"⚠ Geometrie prüfen"} · {isCoaster?"Motiv unten":studioTool==="lithophane"?"Stehend auf der Unterkante":"Grundfläche unten"}</span>
                       {Number.isFinite(bed[0]) && <span>{tooLarge?"⚠ Modell größer als der Bauraum":"✓ Passt in den Bauraum"}</span>}
                       {result.facts && <>
                         <span>{result.facts.overhang>0.5 ? "⚠ Steile Überhänge – Stützen im Slicer prüfen" : "✓ Keine größeren steilen Überhänge erkannt"}</span>
@@ -978,6 +979,7 @@ export function App() {
                 <section className={`workflow-section preview-section${resultStale ? " is-stale" : ""}`} id="studio-preview" tabIndex={-1} aria-labelledby="preview-title" onFocusCapture={() => setActiveSection("review")} onPointerDown={() => setActiveSection("review")}>
                   <div className="section-heading"><div><h3 id="preview-title">Deine 3D-Vorschau</h3><p>{busy ? "Die Vorschau entsteht gerade auf deinem Mac." : resultStale ? "Noch die bisherige Version – bitte links aktualisieren." : result ? "Ziehen zum Drehen · Scrollen zum Zoomen." : "Erstelle links dein Modell. Die Vorschau bleibt hier sichtbar."}</p></div><span className={`model-status ${resultStale ? "changed" : result ? "ready" : ""}`}>{busy ? "Wird erstellt" : resultStale ? "Nicht aktuell" : result ? "Aktuell" : "Noch kein Modell"}</span></div>
                   {busy ? <ReliefLoadingPreview progress={reliefProgress} onCancel={() => void cancelRelief()} /> : result ? <ReliefPreview result={result} recolor={multicolorEnabled && !resultStale ? (old,next)=>{changeColor(old,next);rebuild.current=true;} : undefined} /> : <ReliefPreviewPlaceholder ready={Boolean(file)} />}
+                  {result?.options.outputMode==="lithophane" && <p className="preview-print-note">STL und 3MF stehen auf der Unterkante. Für besseren Halt im Slicer einen Brim prüfen.</p>}
                   {result?.options.pipelineKind === "coaster" && <p className="preview-print-note">Die Vorschau zeigt die fertige Motivseite. Für den Druck liegt diese Seite in der 3MF automatisch unten auf dem Druckbett.</p>}
                 </section>
               </div>

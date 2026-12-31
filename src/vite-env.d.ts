@@ -170,7 +170,7 @@ interface Window {
       contourQuality: { score: number; shortEdgeRatio: number; sliverTriangleRatio: number; edgeLengthVariation: number };
       fileBytes: { stl: number; threeMf: number };
       sectionMesh?: {positions:number[];indices:number[]};
-      facts?: {narrow?:boolean; fractions: number[]; overhang: number; height: number; minZ: number; specks?: number; fine?: number; cleaned?: number};
+      facts?: {footprint?: {width:number; depth:number; lift:number}; narrow?:boolean; fractions: number[]; overhang: number; height: number; minZ: number; specks?: number; fine?: number; cleaned?: number};
       slicer: { layerHeightMm: number; layerCount: number; estimatedMinutes: number; filamentMeters: number; materialGrams: number; colorChanges: number };
       heightmapDataUrl: string;
       preview: {

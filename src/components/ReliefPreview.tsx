@@ -12,6 +12,8 @@ import { SaveExportButton } from "./CommonControls";
 export function ReliefPreview({ result, recolor }: { recolor?: (color:string,next:string)=>void; result: NonNullable<ReliefResult> }) {
   const [layers,setLayers]=useState(false);
   const [picked,setPicked]=useState("");
+  const upright=result.facts?.footprint;
+  const centerY=upright ? result.facts!.height/2 : result.options.baseMm + result.options.reliefMm/2;
   const modelSize = Math.max(result.widthMm, result.heightMm);
   const [materialView, setMaterialView] = useState<"original" | "white" | "black" | "gold" | "light" | "normals" | "wireframe">(result.options.outputMode === "lithophane" ? "light" : "original");
   const [showGrid, setShowGrid] = useState(true);
@@ -73,7 +75,7 @@ export function ReliefPreview({ result, recolor }: { recolor?: (color:string,nex
       <div className="preview-canvas">
         {layers ? <LayerView result={result}/> : <Canvas
           key={`${result.stlPath}-${cameraRevision}`}
-          camera={{ position: result.options.outputMode==="lithophane" ? [0,modelSize*2.35,modelSize*0.38] : [modelSize * 0.82, modelSize * 0.72, modelSize * 1.25], fov: 31 }}
+          camera={{ position: upright ? [0,centerY+modelSize*0.16,modelSize*2.35] : [modelSize * 0.82, modelSize * 0.72, modelSize * 1.25], fov: 31 }}
           dpr={[1.5, 2.5]}
           gl={{ antialias: true, powerPreference: "high-performance" }}
         >
@@ -82,6 +84,7 @@ export function ReliefPreview({ result, recolor }: { recolor?: (color:string,nex
         <directionalLight position={[60, 100, 80]} intensity={isEmblemPreview ? 1.65 : 3.2} />
         <directionalLight position={[-50, 35, -60]} intensity={isEmblemPreview ? 0.7 : 1.1} color="#b6d7ff" />
         {materialView === "light" && <pointLight position={[0, -modelSize * 0.45, 0]} intensity={180} color="#ffdca0" distance={modelSize * 2.5} />}
+        <group rotation-x={upright ? Math.PI/2 : 0} position-y={upright?.lift??0}>
         {geometries.map(({ geometry, color }, index) => (
           <mesh onClick={event=>{
             if(event.delta>4 || !recolor || materialView!=="original")return;
@@ -94,8 +97,9 @@ export function ReliefPreview({ result, recolor }: { recolor?: (color:string,nex
               : <meshStandardMaterial color={previewColor(color)} roughness={materialView === "gold" ? 0.24 : isEmblemPreview ? 0.92 : materialView === "black" ? 0.82 : 0.62} metalness={materialView === "gold" ? 0.68 : 0.02} side={THREE.FrontSide} />}
           </mesh>
         ))}
+        </group>
         {showGrid && <gridHelper args={[modelSize * 1.6, 18, previewBackground === "dark" ? "#2e3944" : "#89939D", previewBackground === "dark" ? "#1b222b" : "#CDD2D6"]} />}
-        <OrbitControls makeDefault autoRotate={autoRotate} autoRotateSpeed={1.6} target={[0, result.options.baseMm + result.options.reliefMm / 2, 0]} minDistance={modelSize * 0.72} maxDistance={modelSize * 2.8} enableDamping />
+        <OrbitControls makeDefault autoRotate={autoRotate} autoRotateSpeed={1.6} target={[0,centerY,0]} minDistance={modelSize * 0.72} maxDistance={modelSize * 2.8} enableDamping />
         </Canvas>}
       </div>
       <div className="preview-tools" aria-label="3D-Prüfansichten">

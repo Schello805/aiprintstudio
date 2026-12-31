@@ -740,3 +740,8 @@ orientiert sich an Keep a Changelog; Versionen folgen Semantic Versioning.
 - Drucker, Düse und Schichthöhe nutzen die volle Breite. Die Lithophanformen stehen in zwei Reihen.
 - Einfarbige Lithophane mit radial erhaltener Wandstärke, Schichtzahl nach Exporthöhe und Materialbedarf aus dem Modellvolumen.
 - Kreis mit mittigem Zuschnitt, Aufhängeloch innerhalb der Kontur und frühzeitige Begrenzung der Bildauflösung für den Export.
+
+## 0.31.69
+
+- Lithophane stehen in STL, 3MF und Vorschau auf ihrer Unterkante. Bauraum und Schichten orientieren sich an der tatsächlichen Drucklage.
+- Hinweise zu Druckbetthaftung und schmalen Standflächen.

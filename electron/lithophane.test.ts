@@ -1,5 +1,7 @@
 import {it,expect} from "vitest";
-import {mkdtemp,rm} from "node:fs/promises";
+import {section} from "../src/domain/print-plan";
+import JSZip from "jszip";
+import {mkdtemp,rm,readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import sharp from "sharp";
@@ -22,7 +24,29 @@ it.each(["rectangle","rounded","heart","shield","hexagon","circle"] as const)("e
     expect(r.geometryValidation.valid).toBe(true);
     expect(r.slicer.layerCount).toBe(Math.ceil(r.facts!.height/0.2-1e-6));
     expect(r.slicer.colorChanges).toBe(0);
-    const p=r.sectionMesh!.positions;
+    expect(r.facts!.minZ).toBe(0);
+    expect(r.facts!.height).toBeGreaterThan(45);
+    expect(r.facts!.footprint!.depth).toBeLessThan(20);
+    if(shape==="rectangle"){
+      expect(r.slicer.layerCount).toBe(313);
+      const points=r.sectionMesh!.positions;
+      const throughAt=(height:number)=>{
+        const row=section(points,r.sectionMesh!.indices,height,100)[300];
+        return row.filter(x=>x<300).length%2===0;
+      };
+      expect(throughAt(62.5-4.25)).toBe(true);
+      expect(throughAt(4.25)).toBe(false);
+      const stl=await readFile(r.stlPath);
+      const zip=await JSZip.loadAsync(await readFile(r.threeMfPath));
+      const xml=await zip.file("3D/3dmodel.model")!.async("string");
+      const stlZ=Array.from({length:stl.readUInt32LE(80)},(_,i)=>stl.readFloatLE(84+i*50+20));
+      const mfZ=Array.from(xml.matchAll(/<vertex [^>]*z="([^"]+)"/g),m=>Number(m[1]));
+      for(const zs of [stlZ,mfZ]){
+        expect(Math.min(...zs)).toBe(0);
+        expect(Math.max(...zs)).toBeCloseTo(62.5);
+      }
+    }
+    const p=r.preview.positions;
     const radius=100/(Math.PI/3);
     const thickness=(x:number)=>{
       let max=0;

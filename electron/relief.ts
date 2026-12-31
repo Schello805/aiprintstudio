@@ -115,7 +115,7 @@ export type ReliefResult = {
   contourQuality: ContourQualityReport;
   fileBytes: { stl: number; threeMf: number };
   sectionMesh?: {positions:number[];indices:number[]};
-      facts?: {narrow?:boolean; fractions: number[]; overhang: number; height: number; minZ: number; specks?: number; fine?: number; cleaned?: number};
+      facts?: {footprint?: {width:number; depth:number; lift:number}; narrow?:boolean; fractions: number[]; overhang: number; height: number; minZ: number; specks?: number; fine?: number; cleaned?: number};
       slicer: {
     layerHeightMm: number;
     layerCount: number;
@@ -593,7 +593,7 @@ export async function createRelief(
   // dürfen keine zusätzlichen oder überlappenden Körper mehr erzeugen.
   const unsanitizedExportMesh = orientMeshLikePreview(mesh, heightMm);
   const preparedExport = await prepareMeshForExport(removeInvalidTriangles(unsanitizedExportMesh), canonicalTriangleMaterials);
-  const exportMesh = preparedExport.mesh;
+  let exportMesh = preparedExport.mesh;
   canonicalTriangleMaterials = preparedExport.materials;
   if (preparedExport.repaired) {
     preview = buildCanonicalMeshPreview(
@@ -601,6 +601,19 @@ export async function createRelief(
       canonicalTriangleMaterials ?? Array(exportMesh.triangles.length).fill(0),
       canonicalTriangleMaterials ? options.colors : ["#e6f5c9"]
     );
+  }
+  // Rotate +90° about X after repair. The picture bottom becomes Z=0,
+  // even when a shaped outline stops short of the original image bounds.
+  let footprint: NonNullable<ReliefResult["facts"]>["footprint"];
+  if (options.outputMode==="lithophane") {
+    let bottom=Infinity, back=Infinity, front=-Infinity, left=Infinity, right=-Infinity;
+    for (const [x,y,z] of exportMesh.vertices) {
+      bottom=Math.min(bottom,y);
+      back=Math.min(back,z); front=Math.max(front,z);
+      left=Math.min(left,x); right=Math.max(right,x);
+    }
+    footprint={width:right-left, depth:front-back, lift:heightMm/2-bottom};
+    exportMesh={vertices:exportMesh.vertices.map(([x,y,z])=>[x,front-z,y-bottom] as const),triangles:exportMesh.triangles};
   }
   // Qualitätsangaben müssen die tatsächlich gespeicherte Geometrie bewerten.
   // Der Vektorpfad ist erheblich kleiner und glatter als sein internes
@@ -661,8 +674,8 @@ export async function createRelief(
     geometryValidation,
     contourQuality,
     fileBytes: { stl: stlBuffer.length, threeMf: threeMfBuffer.length },
-    sectionMesh: { positions: exportMesh.vertices.flatMap(([x,y,z])=>[x-options.widthMm/2,z,heightMm/2-y]), indices: exportMesh.triangles.flat() },
-    facts: { narrow: narrowWalls(exportMesh,maximumHeight*0.8,options.nozzleMm), ...facts, specks: options.cleanColors ? 0 : islands.specks, cleaned: options.cleanColors ? islands.specks : 0, fine: islands.fine },
+    sectionMesh: { positions: exportMesh.vertices.flatMap(([x,y,z])=>[x-options.widthMm/2,z,(footprint?.depth??heightMm)/2-y]), indices: exportMesh.triangles.flat() },
+    facts: { footprint, narrow: narrowWalls(exportMesh,maximumHeight*0.8,options.nozzleMm), ...facts, specks: options.cleanColors ? 0 : islands.specks, cleaned: options.cleanColors ? islands.specks : 0, fine: islands.fine },
     slicer: { layerHeightMm, layerCount, estimatedMinutes, filamentMeters, materialGrams, colorChanges },
     heightmapDataUrl: `data:image/png;base64,${heightmapPng.toString("base64")}`,
     preview,
@@ -1008,9 +1021,12 @@ function analysePrintability(mesh: Mesh, heights: number[], options: ReliefOptio
   const checks: PrintabilityReport["checks"] = [];
   let score = 100;
   if (options.outputMode==="lithophane") {
-    const layers=Math.floor(options.baseMm/(options.layerHeightMm??0.2)+1e-6);
-    checks.push({label:"Mindeststärke",status:layers<3?"warning":"ok",detail:`${options.baseMm.toLocaleString("de-DE")} mm in hellen Bereichen · rechnerisch ${layers} volle Schichten bei flacher Lage.`});
-    if(layers<3){issues.push("Weniger als drei Schichten in hellen Bereichen. Schichthöhe verringern oder Mindeststärke erhöhen.");score-=25;}
+    const thin=options.baseMm+1e-6<2*options.nozzleMm;
+    checks.push({label:"Mindeststärke",status:thin?"warning":"ok",detail:`${options.baseMm.toLocaleString("de-DE")} mm Wandstärke bei ${options.nozzleMm.toLocaleString("de-DE")} mm Düse.`});
+    if(thin){issues.push("Wandstärke unter zwei Düsenbreiten. Linienbreite im Slicer prüfen.");score-=25;}
+    const pointed=["heart","circle","shield"].includes(options.shape);
+    checks.push({label:"Standfläche",status:pointed?"warning":"ok",detail:"Stehend auf der Unterkante. Druckbetthaftung im Slicer prüfen."});
+    if(pointed){issues.push("Sehr schmale Auflage. Standhilfe und Stützen im Slicer prüfen.");score-=25;}
   } else if (options.baseMm < 1.2) {
     issues.push("Grundplatte dünner als 1,2 mm."); score -= 25;
     checks.push({ label: "Grundplatte", status: "error", detail: `${options.baseMm.toFixed(1)} mm – mindestens 1,2 mm empfohlen.` });

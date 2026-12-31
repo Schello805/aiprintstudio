@@ -17,7 +17,7 @@ export function LayerView({result}:{result:NonNullable<ReliefResult>}) {
     ctx.clearRect(0,0,600,600);
     const parts=coaster ? result.preview.colorParts : [{indices:mesh.indices,color:"#c4d5e0"}];
     for(const part of parts){
-      const rows=section(mesh.positions,part.indices,(result.facts?.minZ??0)+(coaster?height-z:z),Math.max(result.widthMm,result.heightMm)*1.06);
+      const rows=section(mesh.positions,part.indices,(result.facts?.minZ??0)+(coaster?height-z:z),Math.max(result.widthMm,result.facts?.footprint?.depth??result.heightMm)*1.06);
       ctx.fillStyle=part.color;
       rows.forEach((xs,y)=>{
         for(let i=1;i<xs.length;i+=2) ctx.fillRect(xs[i-1],coaster?599-y:y,xs[i]-xs[i-1],1);
