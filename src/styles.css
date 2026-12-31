@@ -863,3 +863,12 @@ footer { padding:17px 36px; border-top:1px solid #1c2028; display:flex; justify-
   .settings-section .product-options:not(.coaster-options) .product-shape-row>div { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .settings-section .product-quick-options { grid-template-columns:1fr; }
 }
+.text-baseplate-card {grid-column:1/-1;display:grid;min-width:0;gap:12px}
+.text-baseplate-card .product-shape-row>div {grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.text-baseplate-card .background-toggle span {font-size:11px;line-height:1.35}
+.text-baseplate-card .background-toggle strong {font-size:12px}
+.text-baseplate-card .product-shape-row button {padding:6px;min-width:0}
+.text-baseplate-card .product-shape-row button:hover {border-color:#86bd63}
+@container (max-width:320px) {
+  .text-baseplate-card .product-shape-row>div {grid-template-columns:1fr}
+}

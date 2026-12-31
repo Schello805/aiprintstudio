@@ -24,7 +24,10 @@ export async function renderTextImage(options: TextImageOptions): Promise<{
   const fontFamily = allowedFonts.includes(options.fontFamily ?? "") ? options.fontFamily ?? "Helvetica" : "Helvetica";
   const alignment = ["left", "center", "right"].includes(options.alignment ?? "") ? options.alignment ?? "center" : "center";
   const lines = text.split(/\r?\n/).slice(0, 6);
-  const width = 1600;
+  // Reserve room for wide and italic glyphs before trimming the empty margins.
+  const longest = Math.max(...lines.map(line=>Array.from(line).length));
+  const fontSize = Math.min(190, Math.floor(29500/longest));
+  const width = Math.max(1600, Math.ceil(longest*fontSize*1.25)+240);
   const lineHeight = 230;
   const height = Math.max(420, 160 + lines.length * lineHeight);
   const anchor = alignment === "left" ? "start" : alignment === "right" ? "end" : "middle";
@@ -34,7 +37,7 @@ export async function renderTextImage(options: TextImageOptions): Promise<{
   ).join("");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
 <rect width="100%" height="100%" fill="#000000"/>
-<text text-anchor="${anchor}" font-family="${escapeSvgText(fontFamily)}" font-size="190" font-weight="${options.bold ? 700 : 400}" font-style="${options.italic ? "italic" : "normal"}" fill="#FFFFFF">${tspans}</text>
+<text text-anchor="${anchor}" font-family="${escapeSvgText(fontFamily)}" font-size="${fontSize}" font-weight="${options.bold ? 700 : 400}" font-style="${options.italic ? "italic" : "normal"}" fill="#FFFFFF">${tspans}</text>
 </svg>`;
   const { data: alphaMask, info: rawInfo } = await sharp(Buffer.from(svg))
     .grayscale()

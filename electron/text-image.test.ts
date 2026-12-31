@@ -115,6 +115,25 @@ describe("text image", () => {
     }
   });
 
+  it("preserves the i dot and three counters in Frieda and joins the oval plate",async()=>{
+    const directory=await mkdtemp(join(tmpdir(),"frieda-"));
+    try {
+      const file=join(directory,"Frieda.png");
+      const rendered=await renderTextImage({text:"Frieda",bold:true});
+      await writeFile(file,rendered.png);
+      for(const shape of ["source","rectangle","circle"] as const){
+        const r=await createRelief(file,directory,{pipelineKind:"text",profile:"logo",processingMode:"vector",
+          widthMm:100,baseMm:0.8,reliefMm:2.4,resolution:512,shape,includeBackground:shape!=="source"});
+        expect(r.geometryValidation.valid).toBe(true);
+        expect(r.geometryValidation.stats.connectedComponents).toBe(shape==="source"?7:1);
+        // For seven closed shells with three through-holes, Euler characteristic = 2*(7-3).
+        if(shape==="source")expect(r.vertexCount-r.triangleCount/2).toBe(8);
+        expect(r.facts!.height).toBeCloseTo(shape==="source"?2.4:3.2);
+        expect(r.heightMm).toBeCloseTo(100*rendered.height/rendered.width);
+      }
+    }finally{await rm(directory,{recursive:true,force:true});}
+  });
+
   it("straightens raster staircases on letter stems via simplifyTextRing", () => {
     // Simulierte Treppenpunkte entlang eines senkrechten Buchstabenschafts
     const jitteredStem: Array<[number, number]> = [

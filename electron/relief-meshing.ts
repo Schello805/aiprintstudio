@@ -446,6 +446,7 @@ export function buildVectorExtrudedMesh(
 }
 
 export type LayeredBaseplateOptions = {
+  textAlpha?: Uint8Array;
   enabled: boolean;
   baseMm: number;
   reliefMm: number;
@@ -594,7 +595,11 @@ export async function buildLayeredCellVectorRelief(
     const paddedRows = rows + 1;
     const padded = Array(paddedColumns * paddedRows).fill(0) as number[];
     for (let y = 0; y < rows - 1; y += 1) for (let x = 0; x < cellColumns; x += 1) {
-      padded[(y + 1) * paddedColumns + x + 1] = Number(mask[y * cellColumns + x]);
+      const alpha=isText ? baseplate?.textAlpha : undefined;
+      const i=y*columns+x;
+      padded[(y + 1) * paddedColumns + x + 1] = alpha
+        ? (alpha[i]+alpha[i+1]+alpha[i+columns]+alpha[i+columns+1])/1020
+        : Number(mask[y * cellColumns + x]);
     }
     const geometry = contours().size([paddedColumns, paddedRows]).smooth(true).thresholds([0.5])(padded)[0];
     const polygons = geometry.coordinates.flatMap((polygon) => polygon.map((ring) =>
@@ -604,6 +609,17 @@ export async function buildLayeredCellVectorRelief(
       ] as [number, number])
     )).filter((ring) => ring.length >= 3);
     if (!polygons.length) return;
+    if (isText && baseplate?.enabled && baseplate.shape==="circle") {
+      // Fit the whole inscription, including dots, within the oval.
+      let extent=0;
+      for(const ring of polygons) for(const [x,y] of ring)
+        extent=Math.max(extent,Math.hypot(2*x/widthMm-1,2*y/heightMm-1));
+      const scale=Math.min(1,0.93/extent);
+      for(const ring of polygons) for(const point of ring){
+        point[0]=widthMm/2+(point[0]-widthMm/2)*scale;
+        point[1]=heightMm/2+(point[1]-heightMm/2)*scale;
+      }
+    }
     const overlap = bottom > 0 ? 0.02 : 0;
     const solid = new manifoldModule.CrossSection(polygons, "EvenOdd")
       // Für Text minimalere Vereinfachung, damit Konturen und scharfe Ecken messerscharf bleiben

@@ -226,7 +226,7 @@ export async function createRelief(
   const gridWidth = isText
     ? Math.max(options.resolution, Math.min(1024, Math.round(options.resolution * 2)))
     : options.resolution;
-  const gridHeight = Math.max(isText ? 160 : 16, Math.round(gridWidth * aspect));
+  const gridHeight = Math.max(16, Math.round(gridWidth * aspect));
   const prepared = sharp(imagePath)
     .rotate()
     .resize(gridWidth, gridHeight, { fit: circularPhoto ? "cover" : "fill", position:"centre" })
@@ -295,7 +295,7 @@ export async function createRelief(
   if ((options.outputMode === "lithophane" || options.outputMode === "stamp" || options.shape !== "source") && !isText) {
     const shape = options.shape === "source" ? "rectangle" : options.shape;
     subjectPixels = buildProductPixelMask(
-      gridWidth, gridHeight, options.widthMm, options.widthMm * (options.outputMode==="lithophane" ? aspect : gridHeight/gridWidth),
+      gridWidth, gridHeight, options.widthMm, options.widthMm * (options.outputMode==="lithophane" || isText ? aspect : gridHeight/gridWidth),
       shape, options.holeDiameterMm, options.holePosition
     );
   }
@@ -303,7 +303,7 @@ export async function createRelief(
   // eine zusätzliche Zellreihe, die im Slicer wie ein Brim wirkte. Mindestens
   // zwei belegte Eckpunkte halten die Kontur eng am tatsächlichen Schriftzug.
   const cellMask = buildCellMask(subjectPixels, gridWidth, gridHeight, 2);
-  const heightMm = options.widthMm * (options.outputMode==="lithophane" ? aspect : gridHeight/gridWidth);
+  const heightMm = options.widthMm * (options.outputMode==="lithophane" || isText ? aspect : gridHeight/gridWidth);
   const profile = profileSettings(options.profile);
   const activeMode = options.outputMode === "stamp" ? "vector" : pipeline.heightMode;
   let rawLevels: number[];
@@ -461,6 +461,11 @@ export async function createRelief(
   const emblemCellHeights = pipeline.kind === "emblem" && options.pipelineKind === "emblem" && !steppedCellHeights
     ? buildVectorCellHeights(heights, cellMask, gridWidth)
     : undefined;
+  // Trace the continuous half-opacity contour. A binary threshold before
+  // tracing would turn curved strokes into little horizontal/vertical steps.
+  const textAlpha = isText && hasTransparency ? await sharp(rgba, {
+    raw: {width:gridWidth,height:gridHeight,channels:4}
+  }).extractChannel(3).blur(0.85).raw().toBuffer() : undefined;
   let planarMesh = emblemCellHeights
     ? await buildLayeredCellVectorRelief(gridWidth, gridHeight, options.widthMm, heightMm, emblemCellHeights, cellMask, 8, true)
     : pipeline.kind === "text" && options.pipelineKind === "text" && !steppedCellHeights
@@ -475,6 +480,7 @@ export async function createRelief(
           false,
           true,
           {
+            textAlpha,
             enabled: options.includeBackground,
             baseMm: options.baseMm,
             reliefMm: options.reliefMm,
@@ -620,7 +626,7 @@ export async function createRelief(
   // Raster-Arbeitsmesh; eine Analyse des Rasters würde deshalb weiterhin
   // irreführend mehr als eine Million Dreiecke melden.
   const printability = analysePrintability(exportMesh, heights, options, cellMask, gridWidth);
-  if (options.outputMode==="lithophane") printability.estimatedVolumeCm3=estimateMeshVolume(exportMesh)/1000;
+  if (options.outputMode==="lithophane" || isText) printability.estimatedVolumeCm3=estimateMeshVolume(exportMesh)/1000;
   const layerHeightMm = options.layerHeightMm ?? 0.2;
   const facts = printFacts(exportMesh, canonicalTriangleMaterials, options.colors.length, options.sideColorIndex, undefined, layerHeightMm);
   const maximumHeight = facts.height;
@@ -1027,6 +1033,8 @@ function analysePrintability(mesh: Mesh, heights: number[], options: ReliefOptio
     const pointed=["heart","circle","shield"].includes(options.shape);
     checks.push({label:"Standfläche",status:pointed?"warning":"ok",detail:"Stehend auf der Unterkante. Druckbetthaftung im Slicer prüfen."});
     if(pointed){issues.push("Sehr schmale Auflage. Standhilfe und Stützen im Slicer prüfen.");score-=25;}
+  } else if (options.pipelineKind==="text" && !options.includeBackground) {
+    checks.push({label:"Schriftdicke",status:"ok",detail:`${options.reliefMm.toLocaleString("de-DE")} mm ohne Grundplatte.`});
   } else if (options.baseMm < 1.2) {
     issues.push("Grundplatte dünner als 1,2 mm."); score -= 25;
     checks.push({ label: "Grundplatte", status: "error", detail: `${options.baseMm.toFixed(1)} mm – mindestens 1,2 mm empfohlen.` });
@@ -1046,7 +1054,7 @@ function analysePrintability(mesh: Mesh, heights: number[], options: ReliefOptio
     checks.push({ label: "Meshgröße", status: "warning", detail: `${mesh.triangles.length.toLocaleString("de-DE")} Dreiecke.` });
   } else checks.push({ label: "Meshgröße", status: "ok", detail: `${mesh.triangles.length.toLocaleString("de-DE")} Dreiecke.` });
   if (cellMask.filter(Boolean).length < 4) { issues.push("Das erkannte Motiv ist zu klein oder unvollständig."); score -= 45; }
-  const components = countCellComponents(cellMask, columns - 1);
+  const components = options.pipelineKind==="text" ? validateMeshGeometry(mesh).stats.connectedComponents : countCellComponents(cellMask, columns - 1);
   if (components > 12) {
     issues.push(`${components} getrennte Kleinteile erkannt – einzelne Buchstaben könnten verloren gehen.`);
     score -= Math.min(20, components - 10);

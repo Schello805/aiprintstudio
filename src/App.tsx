@@ -318,8 +318,11 @@ export function App() {
     if (!window.desktop) throw new Error("Text zu STL ist nur in der installierten Desktop-App verfügbar.");
     const selected = await window.desktop.createTextImage(options);
     applySelectedImage(selected);
+    if (!file || studioTool!=="text") {
+      setBaseMm(1.6); setReliefMm(2); setBorderMm(0); setProductShape("rounded");
+      setIncludeLogoBackground(true); setMulticolorEnabled(false);
+    }
     setStudioTool("text");
-    setProductShape((current) => current === "source" ? "rounded" : current);
     setTextDialogOpen(false);
   }
 
@@ -340,7 +343,7 @@ export function App() {
       const textWithBaseplate = studioTool === "text" && includeLogoBackground;
       const effectiveMode = resolveReliefMode(processingMode, file.suggestedProfile);
       const wordmarkWithBackground = (effectiveMode === "wordmark" && (repair || includeLogoBackground)) || textWithBaseplate;
-      const effectiveResolution = isCoaster ? 320 : wordmarkWithBackground
+      const effectiveResolution = isCoaster ? 320 : studioTool==="text" ? 512 : wordmarkWithBackground
         // Feine Logo-Schriften enthalten oft Antialias-Rauschen. 512px erkennt
         // dieses Rauschen als echte Mikro-Konturen; 256px liefert sichtbar
         // ruhigere Vektorkonturen und bleibt trotzdem scharf genug für Druck.
@@ -791,7 +794,7 @@ export function App() {
                     <Circle /><div><strong>Untersetzer</strong><span>Glatte, farbige Oberseite</span></div><SettingTooltip text={modeTooltips.coaster} />
                   </button>
                 </div>
-              </div> : studioTool === "text" ? <div className="text-quality-summary"><Type /><div><strong>Saubere Schriftkonturen automatisch aktiv</strong><span>Die App verwendet die lokale Logo-Engine mit hoher Konturauflösung.</span></div></div> : <div className="text-quality-summary"><Layers3 /><div><strong>Lithophan-Profil automatisch aktiv</strong><span>Helle Stellen sind {baseMm.toLocaleString("de-DE")} mm dünn, dunkle bis zu {(baseMm+reliefMm).toLocaleString("de-DE")} mm dick.</span></div></div>}
+              </div> : studioTool === "text" ? <div className="text-quality-summary"><Type /><div><strong>Schriftzug</strong><span>{includeLogoBackground ? `Buchstaben ${reliefMm.toLocaleString("de-DE")} mm erhaben · Gesamtdicke ${(baseMm+reliefMm).toLocaleString("de-DE")} mm` : "Einzelne Buchstaben ohne Grundplatte"}</span></div></div> : <div className="text-quality-summary"><Layers3 /><div><strong>Lithophan-Profil automatisch aktiv</strong><span>Helle Stellen sind {baseMm.toLocaleString("de-DE")} mm dünn, dunkle bis zu {(baseMm+reliefMm).toLocaleString("de-DE")} mm dick.</span></div></div>}
               <>
                   {isCoaster && <div className="product-options coaster-options">
                     <div className="product-shape-row">
@@ -807,11 +810,11 @@ export function App() {
                     )}
                     {isCoaster
                       ? <NumberField label="DICKE" tooltip="Gesamtdicke des Untersetzers. Alle Motivfarben liegen auf derselben ebenen Oberseite." value={baseMm} unit="mm" min={0.8} max={10} step={0.2} setValue={setBaseMm} />
-                      : <NumberField label={studioTool==="lithophane"?"ZUSATZDICKE":"RELIEFHÖHE"} tooltip={studioTool==="lithophane"?"Zusätzliche Materialstärke an den dunkelsten Stellen.":parameterTooltips.relief} value={reliefMm} unit="mm" min={0.5} max={20} step={studioTool==="lithophane"?0.1:0.5} setValue={setReliefMm} />}
+                      : <NumberField label={studioTool==="lithophane"?"ZUSATZDICKE":studioTool==="text"?"SCHRIFTDICKE":"RELIEFHÖHE"} tooltip={studioTool==="lithophane"?"Zusätzliche Materialstärke an den dunkelsten Stellen.":parameterTooltips.relief} value={reliefMm} unit="mm" min={0.5} max={20} step={studioTool==="lithophane"?0.1:0.5} setValue={setReliefMm} />}
                   </div>
                   {isCoaster && <p className="notice">{coasterShape === "rectangle" && "Ecken: 2 mm Radius. "}Kanten oben und unten gerundet: {Math.min(0.4, baseMm / 4).toFixed(1).replace(".", ",")} mm Radius. Die großen Flächen bleiben eben. Motiv {Math.min(economy?2*layer:0.6, baseMm - 0.2).toFixed(1).replace(".", ",")} mm tief; Rand und Körper in Hintergrundfarbe. Druckexport: Motivseite unten, zuerst {Math.ceil(Math.min(economy?2*layer:0.6,baseMm-0.2)/layer)} Farbschichten bei {layer.toLocaleString("de-DE")} mm, danach Hintergrundfarbe.</p>}
                   {studioTool === "text" && (
-                    <div className="text-baseplate-card" style={{ marginBottom: 12 }}>
+                    <div className="text-baseplate-card">
                       <button
                         className={includeLogoBackground ? "background-toggle selected" : "background-toggle"}
                         onClick={() => {
@@ -826,13 +829,13 @@ export function App() {
                         <Layers3 />
                         <div>
                           <strong>Platte unter dem Text</strong>
-                          <span>{includeLogoBackground ? "Geschlossene Grundplatte als Schild unter den Buchstaben" : "Freistehende Buchstaben ohne Grundplatte"}</span>
+                          <span>{includeLogoBackground ? "Buchstaben fest mit der Platte verbinden" : "Freistehende Buchstaben ohne Grundplatte"}</span>
                         </div>
                         <SettingTooltip text={"Erzeugt eine durchgehende Grundplatte unter dem Text (z. B. für Türschilder, Namensschilder oder mehrfarbigen AMS-Druck mit andersfarbiger Unterlage).\nDeaktiviert: Die Buchstaben werden als einzelne, freistehende Körper gedruckt."} />
                         <span className="toggle-track"><span /></span>
                       </button>
                       {includeLogoBackground && (
-                        <div className="product-shape-row" style={{ marginTop: 8 }}>
+                        <div className="product-shape-row">
                           <span>PLATTENFORM</span>
                           <div>
                             {(["rounded", "rectangle", "circle"] as ProductShape[]).map((shape) => (

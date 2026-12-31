@@ -54,6 +54,7 @@ export function ReliefPreview({ result, recolor }: { recolor?: (color:string,nex
 
   useEffect(() => () => geometries.forEach(({ geometry }) => geometry.dispose()), [geometries]);
 
+  const isText=result.options.pipelineKind==="text";
   const isEmblemPreview = result.options.pipelineKind === "emblem";
   const previewColor = (color: string) => {
     if (materialView === "white") return "#F5F3EA";
@@ -75,18 +76,22 @@ export function ReliefPreview({ result, recolor }: { recolor?: (color:string,nex
       <div className="preview-canvas">
         {layers ? <LayerView result={result}/> : <Canvas
           key={`${result.stlPath}-${cameraRevision}`}
-          camera={{ position: upright ? [0,centerY+modelSize*0.16,modelSize*2.35] : [modelSize * 0.82, modelSize * 0.72, modelSize * 1.25], fov: 31 }}
+          shadows={isText}
+          camera={{ position: isText ? [modelSize*0.12,modelSize*1.55,modelSize*1.14] : upright ? [0,centerY+modelSize*0.16,modelSize*2.35] : [modelSize * 0.82, modelSize * 0.72, modelSize * 1.25], fov: 31 }}
           dpr={[1.5, 2.5]}
           gl={{ antialias: true, powerPreference: "high-performance" }}
         >
         <color attach="background" args={[previewBackground === "dark" ? "#0b0e13" : "#F4F5F2"]} />
-        <ambientLight intensity={materialView === "light" ? 0.45 : isEmblemPreview ? 2.1 : 1.5} />
-        <directionalLight position={[60, 100, 80]} intensity={isEmblemPreview ? 1.65 : 3.2} />
-        <directionalLight position={[-50, 35, -60]} intensity={isEmblemPreview ? 0.7 : 1.1} color="#b6d7ff" />
+        <ambientLight intensity={isText ? 0.68 : materialView === "light" ? 0.45 : isEmblemPreview ? 2.1 : 1.5} />
+        {isText ? <directionalLight castShadow position={[-modelSize,modelSize*0.85,-modelSize*0.55]} intensity={3.1}
+          shadow-mapSize={[2048,2048]} shadow-camera-left={-modelSize*0.7} shadow-camera-right={modelSize*0.7}
+          shadow-camera-top={modelSize*0.7} shadow-camera-bottom={-modelSize*0.7} shadow-camera-far={modelSize*3}
+          shadow-normalBias={0.025} shadow-bias={-0.0001}/> : <directionalLight position={[60, 100, 80]} intensity={isEmblemPreview ? 1.65 : 3.2} />}
+        <directionalLight position={[-50, 35, -60]} intensity={isText ? 0.3 : isEmblemPreview ? 0.7 : 1.1} color="#b6d7ff" />
         {materialView === "light" && <pointLight position={[0, -modelSize * 0.45, 0]} intensity={180} color="#ffdca0" distance={modelSize * 2.5} />}
         <group rotation-x={upright ? Math.PI/2 : 0} position-y={upright?.lift??0}>
         {geometries.map(({ geometry, color }, index) => (
-          <mesh onClick={event=>{
+          <mesh castShadow={isText} receiveShadow={isText} onClick={event=>{
             if(event.delta>4 || !recolor || materialView!=="original")return;
             event.stopPropagation(); setPicked(color);
           }} geometry={geometry} key={`${color}-${index}`}>
@@ -94,7 +99,7 @@ export function ReliefPreview({ result, recolor }: { recolor?: (color:string,nex
               : materialView === "wireframe" ? <meshBasicMaterial color="#79c7ff" wireframe />
               : materialView === "light" && result.options.outputMode==="lithophane" ? <meshBasicMaterial vertexColors side={THREE.DoubleSide}/>
               : materialView === "light" ? <meshPhysicalMaterial color="#fff4d6" roughness={0.4} transmission={0.72} thickness={result.options.baseMm + result.options.reliefMm} transparent opacity={0.94} side={THREE.DoubleSide} />
-              : <meshStandardMaterial color={previewColor(color)} roughness={materialView === "gold" ? 0.24 : isEmblemPreview ? 0.92 : materialView === "black" ? 0.82 : 0.62} metalness={materialView === "gold" ? 0.68 : 0.02} side={THREE.FrontSide} />}
+              : <meshStandardMaterial flatShading={isText} color={previewColor(color)} roughness={materialView === "gold" ? 0.24 : isEmblemPreview ? 0.92 : materialView === "black" ? 0.82 : 0.62} metalness={materialView === "gold" ? 0.68 : 0.02} side={THREE.FrontSide} />}
           </mesh>
         ))}
         </group>

@@ -82,7 +82,7 @@ export type SettingsStatus = {
   depthModelAvailable: boolean;
 };
 
-export const RELIEF_ENGINE_VERSION = "upright-lithophane-v15";
+export const RELIEF_ENGINE_VERSION = "text-contours-v16";
 
 export const optimalResolution: Record<QualityProfile, number> = {
   fast: 192,

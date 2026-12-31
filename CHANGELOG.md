@@ -745,3 +745,8 @@ orientiert sich an Keep a Changelog; Versionen folgen Semantic Versioning.
 
 - Lithophane stehen in STL, 3MF und Vorschau auf ihrer Unterkante. Bauraum und Schichten orientieren sich an der tatsächlichen Drucklage.
 - Hinweise zu Druckbetthaftung und schmalen Standflächen.
+
+## 0.31.70
+
+- Textplatten mit drei gleich breiten Formschaltflächen, geglätteten Schriftkonturen und kontrastreicher Vorschau.
+- Schrift wird in ovale Platten eingepasst. Neue Schilder übernehmen keine Lithophan-Einstellungen.
