@@ -10,6 +10,7 @@ import { validateGeneratedExportBuffer } from "./export-validation.js";
 import { analyseContourQuality, removeInvalidTriangles, validateMeshGeometry, type ContourQualityReport, type GeometryValidationReport } from "./mesh-quality.js";
 import { resolveReliefPipeline, type ReliefPipelineKind } from "./relief-pipelines.js";
 import {
+  estimateMeshVolume,
   encodeBinaryStl,
   encodeThreeMf,
   sanitizeStem,
@@ -177,6 +178,11 @@ export async function createRelief(
 ): Promise<ReliefResult> {
   onProgress({ phase: "Bild prüfen", detail: "Datei und Abmessungen werden validiert …", progress: 4 });
   const options = validateOptions({ ...safeDefaults, ...requested });
+  if (options.outputMode === "lithophane") {
+    Object.assign(options, { pipelineKind:"lithophane", processingMode:"height", profile:"photo", colors:[], sourceColors:[], colorMapping:[], sideColorIndex:0 });
+    if ((options.baseMm+options.reliefMm)*options.curveAngle*Math.PI/180 >= options.widthMm)
+      throw new Error("Die Platte ist für diese Wölbung zu dick. Bitte Winkel oder Zusatzdicke reduzieren.");
+  }
   const pipeline = resolveReliefPipeline(options);
   // Stabile Qualitätsgrenze pro Pipeline: Ein Wappen darf durch einen alten
   // Projektstand oder einen neuen Aufrufer nie wieder auf die sichtbar
@@ -209,7 +215,13 @@ export async function createRelief(
     }
   }
 
-  const aspect = metadata.height / metadata.width;
+  const circularPhoto = options.outputMode==="lithophane" && options.shape==="circle";
+  const aspect = circularPhoto ? 1 : metadata.height / metadata.width;
+  // A closed grid uses about four triangles per cell. Stay under the
+  // export budget before allocating a large portrait mesh.
+  if (options.outputMode==="lithophane") {
+    options.resolution=Math.min(options.resolution,Math.max(32,Math.floor(Math.sqrt(59000/aspect))));
+  }
   const isText = pipeline.kind === "text" || options.pipelineKind === "text";
   const gridWidth = isText
     ? Math.max(options.resolution, Math.min(1024, Math.round(options.resolution * 2)))
@@ -217,7 +229,7 @@ export async function createRelief(
   const gridHeight = Math.max(isText ? 160 : 16, Math.round(gridWidth * aspect));
   const prepared = sharp(imagePath)
     .rotate()
-    .resize(gridWidth, gridHeight, { fit: "fill" })
+    .resize(gridWidth, gridHeight, { fit: circularPhoto ? "cover" : "fill", position:"centre" })
     .ensureAlpha();
   const { data: rgba } = await prepared.clone()
     .raw()
@@ -283,7 +295,7 @@ export async function createRelief(
   if ((options.outputMode === "lithophane" || options.outputMode === "stamp" || options.shape !== "source") && !isText) {
     const shape = options.shape === "source" ? "rectangle" : options.shape;
     subjectPixels = buildProductPixelMask(
-      gridWidth, gridHeight, options.widthMm, options.widthMm * gridHeight / gridWidth,
+      gridWidth, gridHeight, options.widthMm, options.widthMm * (options.outputMode==="lithophane" ? aspect : gridHeight/gridWidth),
       shape, options.holeDiameterMm, options.holePosition
     );
   }
@@ -291,7 +303,7 @@ export async function createRelief(
   // eine zusätzliche Zellreihe, die im Slicer wie ein Brim wirkte. Mindestens
   // zwei belegte Eckpunkte halten die Kontur eng am tatsächlichen Schriftzug.
   const cellMask = buildCellMask(subjectPixels, gridWidth, gridHeight, 2);
-  const heightMm = options.widthMm * gridHeight / gridWidth;
+  const heightMm = options.widthMm * (options.outputMode==="lithophane" ? aspect : gridHeight/gridWidth);
   const profile = profileSettings(options.profile);
   const activeMode = options.outputMode === "stamp" ? "vector" : pipeline.heightMode;
   let rawLevels: number[];
@@ -299,7 +311,7 @@ export async function createRelief(
     rawLevels = useWordmarkMask && options.includeBackground && wordmarkPixels
       ? wordmarkPixels.map((occupied) => Number(options.invert ? !occupied : occupied))
       : buildVectorLevels(rgba, subjectPixels, gridWidth, gridHeight, options.invert);
-  } else if (depthMapPath) {
+  } else if (depthMapPath && options.outputMode !== "lithophane") {
     const [{ data: depthData }, { data: photoData }] = await Promise.all([
       sharp(depthMapPath)
         .grayscale()
@@ -328,7 +340,7 @@ export async function createRelief(
   } else {
     const source = prepared.clone().flatten({ background: "#ffffff" }).grayscale();
     const { data } = await source
-      .resize(gridWidth, gridHeight, { fit: "fill" })
+      .resize(gridWidth, gridHeight, { fit: circularPhoto ? "cover" : "fill", position:"centre" })
       .blur(profile.inputBlur)
       .normalize({ lower: 1, upper: 99 })
       .raw()
@@ -551,16 +563,6 @@ export async function createRelief(
       steppedCellHeights
     );
   let preview = transformProductPreview(planarPreview, options.widthMm, options.curveAngle, options.mirrorX);
-  let printability = analysePrintability(mesh, heights, options, cellMask, gridWidth);
-  const layerHeightMm = options.layerHeightMm ?? 0.2;
-  const maximumHeight = heights.reduce((maximum, height) => Math.max(maximum, height), 0);
-  const materialVolumeMm3 = printability.estimatedVolumeCm3 * 1_000;
-  const filamentAreaMm2 = Math.PI * (1.75 / 2) ** 2;
-  const filamentMeters = materialVolumeMm3 / filamentAreaMm2 / 1_000;
-  const materialGrams = printability.estimatedVolumeCm3 * 1.24;
-  const layerCount = Math.max(1, Math.ceil(maximumHeight / layerHeightMm));
-  const colorChanges = Math.max(0, options.colors.length - 1) * Math.max(1, Math.ceil(options.reliefMm / layerHeightMm));
-  const estimatedMinutes = Math.ceil(materialVolumeMm3 / 7.5 / 60 + layerCount * 0.12 + colorChanges * 0.35);
   onProgress({ phase: "Druckbarkeit prüfen", detail: "Zusammenhalt, Mindestbreiten und Volumen werden bewertet …", progress: 84 });
   const heightmapPng = await sharp(Buffer.from(levels.map((value) => Math.round(value * 255))), {
     raw: { width: gridWidth, height: gridHeight, channels: 1 }
@@ -604,7 +606,19 @@ export async function createRelief(
   // Der Vektorpfad ist erheblich kleiner und glatter als sein internes
   // Raster-Arbeitsmesh; eine Analyse des Rasters würde deshalb weiterhin
   // irreführend mehr als eine Million Dreiecke melden.
-  printability = analysePrintability(exportMesh, heights, options, cellMask, gridWidth);
+  const printability = analysePrintability(exportMesh, heights, options, cellMask, gridWidth);
+  if (options.outputMode==="lithophane") printability.estimatedVolumeCm3=estimateMeshVolume(exportMesh)/1000;
+  const layerHeightMm = options.layerHeightMm ?? 0.2;
+  const facts = printFacts(exportMesh, canonicalTriangleMaterials, options.colors.length, options.sideColorIndex, undefined, layerHeightMm);
+  const maximumHeight = facts.height;
+  const materialVolumeMm3 = printability.estimatedVolumeCm3 * 1_000;
+  const filamentAreaMm2 = Math.PI * (1.75 / 2) ** 2;
+  const filamentMeters = materialVolumeMm3 / filamentAreaMm2 / 1_000;
+  const materialGrams = printability.estimatedVolumeCm3 * 1.24;
+  const layerCount = Math.max(1,Math.ceil(maximumHeight / layerHeightMm - 1e-6));
+  const colorChanges = Math.max(0, options.colors.length - 1) * Math.max(1, Math.ceil(options.reliefMm / layerHeightMm));
+  const estimatedMinutes = Math.ceil(materialVolumeMm3 / 7.5 / 60 + layerCount * 0.12 + colorChanges * 0.35);
+
   const geometryValidation = validateMeshGeometry(exportMesh);
   const contourQuality = analyseContourQuality(exportMesh, options.nozzleMm);
   if (!geometryValidation.valid) {
@@ -648,7 +662,7 @@ export async function createRelief(
     contourQuality,
     fileBytes: { stl: stlBuffer.length, threeMf: threeMfBuffer.length },
     sectionMesh: { positions: exportMesh.vertices.flatMap(([x,y,z])=>[x-options.widthMm/2,z,heightMm/2-y]), indices: exportMesh.triangles.flat() },
-    facts: { narrow: narrowWalls(exportMesh,maximumHeight*0.8,options.nozzleMm), ...printFacts(exportMesh, canonicalTriangleMaterials, options.colors.length, options.sideColorIndex, undefined, layerHeightMm), specks: options.cleanColors ? 0 : islands.specks, cleaned: options.cleanColors ? islands.specks : 0, fine: islands.fine },
+    facts: { narrow: narrowWalls(exportMesh,maximumHeight*0.8,options.nozzleMm), ...facts, specks: options.cleanColors ? 0 : islands.specks, cleaned: options.cleanColors ? islands.specks : 0, fine: islands.fine },
     slicer: { layerHeightMm, layerCount, estimatedMinutes, filamentMeters, materialGrams, colorChanges },
     heightmapDataUrl: `data:image/png;base64,${heightmapPng.toString("base64")}`,
     preview,
@@ -704,13 +718,13 @@ function buildProductPixelMask(
   holePosition: ReliefOptions["holePosition"]
 ): boolean[] {
   const holeRadius = holeDiameterMm / 2;
-  const holeY = Math.max(holeRadius * 1.7, 3);
+  let holeY = Math.max(holeRadius * 1.7, 3);
   const holeX = holePosition === "top-left"
     ? Math.max(holeRadius * 1.7, 3)
     : holePosition === "top-right"
       ? widthMm - Math.max(holeRadius * 1.7, 3)
       : widthMm / 2;
-  return Array.from({ length: width * height }, (_, index) => {
+  const mask = Array.from({ length: width * height }, (_, index) => {
     const x = index % width, y = Math.floor(index / width);
     const nx = x / Math.max(1, width - 1) - 0.5;
     const ny = y / Math.max(1, height - 1) - 0.5;
@@ -728,7 +742,24 @@ function buildProductPixelMask(
       const a = hx * hx + hy * hy - 1;
       inside = a * a * a - hx * hx * hy * hy * hy <= 0;
     }
-    if (!inside || holeRadius <= 0) return inside;
+    return inside;
+  });
+  if (holeRadius <= 0) return mask;
+  // Keep the entire hole and its retaining rim inside the silhouette.
+  const dx=widthMm/(width-1), dy=heightMm/(height-1);
+  const clearance=holeRadius+Math.max(1.2,dx,dy);
+  for(let i=0;i<mask.length;i++) {
+    if(mask[i])continue;
+    const px=(i%width)*dx-holeX, py=Math.floor(i/width)*dy;
+    if(Math.abs(px)<clearance && py<heightMm/2)
+      holeY=Math.max(holeY,py+Math.sqrt(clearance**2-px**2)+dy);
+  }
+  if(holeY+clearance>heightMm || holeX<clearance || widthMm-holeX<clearance ||
+    mask.some((inside,i)=>!inside && ((i%width)*dx-holeX)**2+(Math.floor(i/width)*dy-holeY)**2<clearance**2))
+    throw new Error("Für das Aufhängeloch fehlt Platz. Bitte das Modell vergrößern oder das Loch deaktivieren.");
+  return mask.map((inside,index)=>{
+    if(!inside)return false;
+    const x=index%width,y=Math.floor(index/width);
     const px = x / Math.max(1, width - 1) * widthMm;
     const py = y / Math.max(1, height - 1) * heightMm;
     return (px - holeX) ** 2 + (py - holeY) ** 2 > holeRadius ** 2;
@@ -765,8 +796,9 @@ function transformProductPreview(
     const centered = mirrorX ? -positions[index] : positions[index];
     if (!radius) { positions[index] = centered; continue; }
     const angle = centered / radius;
-    positions[index] = radius * Math.sin(angle);
-    positions[index + 1] += radius * (1 - Math.cos(angle));
+    const localRadius = radius - positions[index+1];
+    positions[index] = localRadius * Math.sin(angle);
+    positions[index + 1] = radius - localRadius * Math.cos(angle);
   }
   const flip = (indices: number[]) => mirrorX
     ? indices.flatMap((_, index) => index % 3 === 0 ? [indices[index], indices[index + 2], indices[index + 1]] : [])
@@ -975,7 +1007,11 @@ function analysePrintability(mesh: Mesh, heights: number[], options: ReliefOptio
   const issues: string[] = [];
   const checks: PrintabilityReport["checks"] = [];
   let score = 100;
-  if (options.baseMm < 1.2) {
+  if (options.outputMode==="lithophane") {
+    const layers=Math.floor(options.baseMm/(options.layerHeightMm??0.2)+1e-6);
+    checks.push({label:"Mindeststärke",status:layers<3?"warning":"ok",detail:`${options.baseMm.toLocaleString("de-DE")} mm in hellen Bereichen · rechnerisch ${layers} volle Schichten bei flacher Lage.`});
+    if(layers<3){issues.push("Weniger als drei Schichten in hellen Bereichen. Schichthöhe verringern oder Mindeststärke erhöhen.");score-=25;}
+  } else if (options.baseMm < 1.2) {
     issues.push("Grundplatte dünner als 1,2 mm."); score -= 25;
     checks.push({ label: "Grundplatte", status: "error", detail: `${options.baseMm.toFixed(1)} mm – mindestens 1,2 mm empfohlen.` });
   } else checks.push({ label: "Grundplatte", status: "ok", detail: `${options.baseMm.toFixed(1)} mm sind stabil.` });

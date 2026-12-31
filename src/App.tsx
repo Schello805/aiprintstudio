@@ -280,7 +280,7 @@ export function App() {
       applySelectedImage(selected);
       setStudioTool(targetTool);
       if (targetTool === "lithophane") {
-        setProfile("photo"); setProcessingMode("height"); setBaseMm(0.8); setReliefMm(2.4);
+        setMulticolorEnabled(false); setProfile("photo"); setProcessingMode("height"); setBaseMm(0.8); setReliefMm(2.4);
         setRaiseLightAreas(false); setProductShape("rectangle"); setBorderMm(2); setHoleDiameterMm(0); setCurveAngle(0);
       } else {
         setProductShape("source"); setBorderMm(0); setHoleDiameterMm(0); setCurveAngle(0);
@@ -568,7 +568,7 @@ export function App() {
     setWidthMm(settings.widthMm); setBaseMm(settings.baseMm); setReliefMm(settings.reliefMm);
     setSmoothing(settings.smoothing); setDetail(settings.detail); setProcessingMode(settings.processingMode);
     setProfile(settings.profile); setRaiseLightAreas(settings.raiseLightAreas);
-    setMulticolorEnabled(settings.multicolorEnabled); setColorCount(settings.colorCount);
+    setMulticolorEnabled(loaded.tool !== "lithophane" && settings.multicolorEnabled); setColorCount(settings.colorCount);
     setSourceColors(settings.sourceColors); setColors(settings.colors); setSideColorIndex(settings.sideColorIndex);
     setColorMapping(settings.colorMapping ?? settings.colors.map((_, index) => index));
     setIncludeLogoBackground(settings.includeLogoBackground);
@@ -760,10 +760,10 @@ export function App() {
                   {file && <div className="source-file-info"><strong>{file.name}</strong><span>{file.width} × {file.height} {file.format === "svg" ? "SVG" : "px"} · {(file.size / 1_048_576).toFixed(1)} MB</span></div>}
                 </section>
                 <section className={`workflow-section settings-section workflow-${sectionState("settings")}`} id="studio-settings" tabIndex={-1} aria-labelledby="settings-title" aria-current={sectionState("settings") === "current" ? "step" : undefined} onFocusCapture={() => setActiveSection("settings")} onPointerDown={() => setActiveSection("settings")}>
-                  <div className="section-heading"><span className="section-number">2</span><div><h3 id="settings-title">Druck einstellen</h3><p>Ergebnisart, Maße und Farben festlegen.</p></div></div>
+                  <div className="section-heading"><span className="section-number">2</span><div><h3 id="settings-title">Druck einstellen</h3><p>{studioTool === "lithophane" ? "Drucker, Lichtdurchlässigkeit und Form festlegen." : "Ergebnisart, Maße und Farben festlegen."}</p></div></div>
                   <fieldset disabled={busy} className="workflow-fieldset">
             <div className="conversion-options">
-              <div className="print-plan">
+              <div className="print-plan printer-controls">
                 <label>Drucker <select value={printer} onChange={e=>setPrinter(e.target.value)}>{Object.keys(beds).map(name=><option key={name}>{name}</option>)}</select></label>
                 <div className="plan-actions">
                   <label>Düse <select value={nozzle} onChange={e=>{setNozzle(+e.target.value); setLayer(Math.min(layer,+e.target.value/2));}}>{[0.2,0.4,0.6].map(n=><option key={n} value={n}>{n.toLocaleString("de-DE")} mm</option>)}</select></label>
@@ -790,7 +790,7 @@ export function App() {
                     <Circle /><div><strong>Untersetzer</strong><span>Glatte, farbige Oberseite</span></div><SettingTooltip text={modeTooltips.coaster} />
                   </button>
                 </div>
-              </div> : studioTool === "text" ? <div className="text-quality-summary"><Type /><div><strong>Saubere Schriftkonturen automatisch aktiv</strong><span>Die App verwendet die lokale Logo-Engine mit hoher Konturauflösung.</span></div></div> : <div className="text-quality-summary"><Layers3 /><div><strong>Lithophan-Profil automatisch aktiv</strong><span>Dunkle Bildbereiche werden stabiler und lichtundurchlässiger aufgebaut.</span></div></div>}
+              </div> : studioTool === "text" ? <div className="text-quality-summary"><Type /><div><strong>Saubere Schriftkonturen automatisch aktiv</strong><span>Die App verwendet die lokale Logo-Engine mit hoher Konturauflösung.</span></div></div> : <div className="text-quality-summary"><Layers3 /><div><strong>Lithophan-Profil automatisch aktiv</strong><span>Helle Stellen sind {baseMm.toLocaleString("de-DE")} mm dünn, dunkle bis zu {(baseMm+reliefMm).toLocaleString("de-DE")} mm dick.</span></div></div>}
               <>
                   {isCoaster && <div className="product-options coaster-options">
                     <div className="product-shape-row">
@@ -802,11 +802,11 @@ export function App() {
                     <NumberField label={isCoaster && coasterShape === "circle" ? "DURCHMESSER" : "BREITE"} tooltip={isCoaster ? coasterShape === "circle" ? "Außendurchmesser des runden Untersetzers." : "Außenbreite des rechteckigen Untersetzers. Das Motiv wird ohne Verzerrung eingepasst." : parameterTooltips.width} value={widthMm} unit="mm" min={20} max={300} step={5} setValue={setWidthMm} />
                     {isCoaster && coasterShape === "rectangle" && <NumberField label="HÖHE" tooltip="Außenhöhe des rechteckigen Untersetzers. Für ein Quadrat Breite und Höhe gleich wählen." value={coasterHeightMm} unit="mm" min={20} max={300} step={5} setValue={setCoasterHeightMm} />}
                     {(studioTool === "lithophane" || (studioTool === "text" && includeLogoBackground)) && (
-                      <NumberField label="PLATTENSTÄRKE" tooltip="Stärke der Grundplatte unter dem Schriftzug." value={baseMm} unit="mm" min={0.8} max={10} step={0.2} setValue={setBaseMm} />
+                      <NumberField label={studioTool==="lithophane"?"MINDESTSTÄRKE":"PLATTENSTÄRKE"} tooltip={studioTool==="lithophane"?"Materialstärke der hellsten Bildbereiche.":"Stärke der Grundplatte unter dem Schriftzug."} value={baseMm} unit="mm" min={0.8} max={10} step={0.2} setValue={setBaseMm} />
                     )}
                     {isCoaster
                       ? <NumberField label="DICKE" tooltip="Gesamtdicke des Untersetzers. Alle Motivfarben liegen auf derselben ebenen Oberseite." value={baseMm} unit="mm" min={0.8} max={10} step={0.2} setValue={setBaseMm} />
-                      : <NumberField label="RELIEFHÖHE" tooltip={parameterTooltips.relief} value={reliefMm} unit="mm" min={0.5} max={20} step={0.5} setValue={setReliefMm} />}
+                      : <NumberField label={studioTool==="lithophane"?"ZUSATZDICKE":"RELIEFHÖHE"} tooltip={studioTool==="lithophane"?"Zusätzliche Materialstärke an den dunkelsten Stellen.":parameterTooltips.relief} value={reliefMm} unit="mm" min={0.5} max={20} step={studioTool==="lithophane"?0.1:0.5} setValue={setReliefMm} />}
                   </div>
                   {isCoaster && <p className="notice">{coasterShape === "rectangle" && "Ecken: 2 mm Radius. "}Kanten oben und unten gerundet: {Math.min(0.4, baseMm / 4).toFixed(1).replace(".", ",")} mm Radius. Die großen Flächen bleiben eben. Motiv {Math.min(economy?2*layer:0.6, baseMm - 0.2).toFixed(1).replace(".", ",")} mm tief; Rand und Körper in Hintergrundfarbe. Druckexport: Motivseite unten, zuerst {Math.ceil(Math.min(economy?2*layer:0.6,baseMm-0.2)/layer)} Farbschichten bei {layer.toLocaleString("de-DE")} mm, danach Hintergrundfarbe.</p>}
                   {studioTool === "text" && (
@@ -836,7 +836,7 @@ export function App() {
                           <div>
                             {(["rounded", "rectangle", "circle"] as ProductShape[]).map((shape) => (
                               <button
-                                className={productShape === shape ? "selected" : ""}
+                                aria-pressed={productShape===shape} className={productShape === shape ? "selected" : ""}
                                 onClick={() => setProductShape(shape)}
                                 key={shape}
                               >
@@ -851,13 +851,14 @@ export function App() {
                   {studioTool === "lithophane" && <div className="product-options">
                     <div className="product-shape-row">
                       <span>AUSSENFORM</span>
-                      <div>{(["rectangle", "rounded", "circle", "shield", "hexagon", "heart"] as ProductShape[]).map((shape) => <button className={productShape === shape ? "selected" : ""} onClick={() => setProductShape(shape)} key={shape}>{({ rectangle: "Rechteck", rounded: "Abgerundet", circle: "Kreis", shield: "Wappen", hexagon: "Sechseck", heart: "Herz", source: "Motiv" })[shape]}</button>)}</div>
+                      <div>{(["rectangle", "rounded", "circle", "shield", "hexagon", "heart"] as ProductShape[]).map((shape) => <button aria-pressed={productShape===shape} className={productShape === shape ? "selected" : ""} onClick={() => setProductShape(shape)} key={shape}>{({ rectangle: "Rechteck", rounded: "Abgerundet", circle: "Kreis", shield: "Wappen", hexagon: "Sechseck", heart: "Herz", source: "Motiv" })[shape]}</button>)}</div>
                     </div>
+                    {productShape==="circle" && <small>Für den Kreis wird das Foto mittig quadratisch zugeschnitten.</small>}
                     <div className="product-quick-options">
-                      <button className={borderMm > 0 ? "selected" : ""} onClick={() => setBorderMm((current) => current > 0 ? 0 : 2)}><Layers3 /><span><strong>Rahmen</strong><small>{borderMm > 0 ? `${borderMm} mm aktiv` : "Ohne Rand"}</small></span><span className="toggle-track"><span /></span></button>
-                      <button className={holeDiameterMm > 0 ? "selected" : ""} onClick={() => setHoleDiameterMm((current) => current > 0 ? 0 : 5)}><Box /><span><strong>Aufhängeloch</strong><small>{holeDiameterMm > 0 ? `${holeDiameterMm} mm mittig oben` : "Deaktiviert"}</small></span><span className="toggle-track"><span /></span></button>
+                      <button aria-pressed={borderMm>0} className={borderMm > 0 ? "selected" : ""} onClick={() => setBorderMm((current) => current > 0 ? 0 : 2)}><Layers3 /><span><strong>Rahmen</strong><small>{borderMm > 0 ? `${borderMm} mm aktiv` : "Ohne Rand"}</small></span><span className="toggle-track"><span /></span></button>
+                      <button aria-pressed={holeDiameterMm>0} className={holeDiameterMm > 0 ? "selected" : ""} onClick={() => setHoleDiameterMm((current) => current > 0 ? 0 : 5)}><Box /><span><strong>Aufhängeloch</strong><small>{holeDiameterMm > 0 ? `${holeDiameterMm} mm mittig oben` : "Deaktiviert"}</small></span><span className="toggle-track"><span /></span></button>
                     </div>
-                    {studioTool === "lithophane" && <label className="curve-control"><span><strong>Wölbung</strong><small>{curveAngle}° · 0° ist flach</small></span><input type="range" min="0" max="90" step="5" value={curveAngle} onChange={(event) => setCurveAngle(Number(event.target.value))} /></label>}
+                    {studioTool === "lithophane" && <label className="curve-control"><span><strong>Wölbung</strong><small>{curveAngle}° · {curveAngle ? "Drucklage im Slicer prüfen" : "Flache Platte"}</small></span><input type="range" min="0" max="90" step="5" value={curveAngle} onChange={(event) => setCurveAngle(Number(event.target.value))} /></label>}
                   </div>}
                   <div className="compact-option-grid">
                   {processingMode === "wordmark" && (
@@ -933,8 +934,8 @@ export function App() {
                     <ReliefResultSummary result={result} stale={resultStale} optimize={() => void repairAndRegenerate()} />
                     {!resultStale && <div className="print-plan">
                       {isCoaster && !economy && layer<0.3 && result.slicer.colorChanges>0 && <button className="workflow-next" onClick={()=>{setEconomy(true);rebuild.current=true;}}>Auf zwei Farbschichten reduzieren · geringere Deckkraft möglich</button>}
-                      <strong>Druckprüfung · {result.options.colors.length || 1} Filamente</strong>
-                      <span>{result.geometryValidation.valid?"✓ Geschlossene Geometrie":"⚠ Geometrie prüfen"} · {isCoaster?"Motiv unten":"Grundfläche unten"}</span>
+                      <strong>Druckprüfung · {result.options.colors.length || 1} {result.options.colors.length>1?"Filamente":"Filament"}</strong>
+                      <span>{result.geometryValidation.valid?"✓ Geschlossene Geometrie":"⚠ Geometrie prüfen"} · {isCoaster?"Motiv unten":studioTool==="lithophane" && curveAngle?"Gewölbt · Drucklage prüfen":"Grundfläche unten"}</span>
                       {Number.isFinite(bed[0]) && <span>{tooLarge?"⚠ Modell größer als der Bauraum":"✓ Passt in den Bauraum"}</span>}
                       {result.facts && <>
                         <span>{result.facts.overhang>0.5 ? "⚠ Steile Überhänge – Stützen im Slicer prüfen" : "✓ Keine größeren steilen Überhänge erkannt"}</span>

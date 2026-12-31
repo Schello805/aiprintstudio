@@ -63,7 +63,8 @@ export function transformProductMesh(mesh: Mesh, widthMm: number, curveAngle: nu
       const centered = (mirrorX ? widthMm - x : x) - widthMm / 2;
       if (!radius) return [centered + widthMm / 2, y, z] as const;
       const angle = centered / radius;
-      return [radius * Math.sin(angle) + widthMm / 2, y, z + radius * (1 - Math.cos(angle))] as const;
+      // Bend both skins around the same axis to preserve radial thickness.
+      return [(radius-z) * Math.sin(angle) + widthMm / 2, y, radius - (radius-z)*Math.cos(angle)] as const;
     }),
     triangles: mirrorX ? mesh.triangles.map(([a, b, c]) => [a, c, b] as const) : mesh.triangles.slice()
   };

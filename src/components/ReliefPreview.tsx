@@ -29,6 +29,20 @@ export function ReliefPreview({ result, recolor }: { recolor?: (color:string,nex
     return parts.map((part) => {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.Float32BufferAttribute(result.preview.positions, 3));
+      if (result.options.outputMode==="lithophane") {
+        // Approximate transmitted light from local thickness, including the frame.
+        const position=geometry.getAttribute("position");
+        const light=new Float32Array(position.count*3);
+        const angle=result.options.curveAngle*Math.PI/180;
+        const radius=angle>0 ? result.widthMm/angle : 0;
+        for(let i=0;i<position.count;i++){
+          const x=position.getX(i), y=position.getY(i);
+          const thickness=radius ? radius-Math.hypot(x,radius-y) : y;
+          const intensity=thickness<0.001 ? 0.17 : Math.exp(-1.25*Math.max(0,thickness-0.8));
+          light.set([intensity,intensity*0.94,intensity*0.82],i*3);
+        }
+        geometry.setAttribute("color",new THREE.BufferAttribute(light,3));
+      }
       geometry.setIndex(part.indices);
       geometry.computeVertexNormals();
       geometry.computeBoundingSphere();
@@ -59,7 +73,7 @@ export function ReliefPreview({ result, recolor }: { recolor?: (color:string,nex
       <div className="preview-canvas">
         {layers ? <LayerView result={result}/> : <Canvas
           key={`${result.stlPath}-${cameraRevision}`}
-          camera={{ position: [modelSize * 0.82, modelSize * 0.72, modelSize * 1.25], fov: 31 }}
+          camera={{ position: result.options.outputMode==="lithophane" ? [0,modelSize*2.35,modelSize*0.38] : [modelSize * 0.82, modelSize * 0.72, modelSize * 1.25], fov: 31 }}
           dpr={[1.5, 2.5]}
           gl={{ antialias: true, powerPreference: "high-performance" }}
         >
@@ -75,6 +89,7 @@ export function ReliefPreview({ result, recolor }: { recolor?: (color:string,nex
           }} geometry={geometry} key={`${color}-${index}`}>
             {materialView === "normals" ? <meshNormalMaterial side={THREE.DoubleSide} />
               : materialView === "wireframe" ? <meshBasicMaterial color="#79c7ff" wireframe />
+              : materialView === "light" && result.options.outputMode==="lithophane" ? <meshBasicMaterial vertexColors side={THREE.DoubleSide}/>
               : materialView === "light" ? <meshPhysicalMaterial color="#fff4d6" roughness={0.4} transmission={0.72} thickness={result.options.baseMm + result.options.reliefMm} transparent opacity={0.94} side={THREE.DoubleSide} />
               : <meshStandardMaterial color={previewColor(color)} roughness={materialView === "gold" ? 0.24 : isEmblemPreview ? 0.92 : materialView === "black" ? 0.82 : 0.62} metalness={materialView === "gold" ? 0.68 : 0.02} side={THREE.FrontSide} />}
           </mesh>
@@ -148,7 +163,7 @@ function ReliefResultSummaryContent({ result, optimize, stale = false }: ReliefR
         <div className="result-check"><CheckCircle2 /></div>
         <div className="result-copy">
           <strong className="result-heading">{stale ? "Vorschau noch nicht aktuell" : result.printability.status !== "ready" ? "Modell erstellt – Hinweise prüfen" : excellent ? "Hervorragendes Modell" : "Modell erfolgreich erstellt"}</strong>
-          <p className="result-dimensions">{result.widthMm.toFixed(0)} × {result.heightMm.toFixed(0)} mm{multicolor ? ` · ${result.options.colors.length} Druckfarben` : " · Einfarbig"}</p>
+          <p className="result-dimensions">{result.widthMm.toLocaleString("de-DE",{maximumFractionDigits:1})} × {result.heightMm.toLocaleString("de-DE",{maximumFractionDigits:1})} mm{multicolor ? ` · ${result.options.colors.length} Druckfarben` : " · Einfarbig"}</p>
         </div>
       </div>
       {stale && <p className="result-stale-notice" role="status">Einstellungen geändert – Modell zuerst aktualisieren.</p>}

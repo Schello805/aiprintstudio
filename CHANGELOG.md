@@ -734,3 +734,9 @@ orientiert sich an Keep a Changelog; Versionen folgen Semantic Versioning.
 - Projektbezogene Filamentfarben, manuelle und automatische Zuordnung, Zusammenlegen ähnlicher Farben und Auswahl am Modell.
 - Druckraumprofile aus Anycubic Slicer Next, Düsen- und Schichthöhenwahl, Modellquerschnitte, Materialanteile und Druckprüfung mit Korrekturvorschlägen.
 - Untersetzer optional mit zwei Motivschichten. Die Druckschätzung zählt nur verwendete Farbkörper.
+
+## 0.31.68
+
+- Drucker, Düse und Schichthöhe nutzen die volle Breite. Die Lithophanformen stehen in zwei Reihen.
+- Einfarbige Lithophane mit radial erhaltener Wandstärke, Schichtzahl nach Exporthöhe und Materialbedarf aus dem Modellvolumen.
+- Kreis mit mittigem Zuschnitt, Aufhängeloch innerhalb der Kontur und frühzeitige Begrenzung der Bildauflösung für den Export.

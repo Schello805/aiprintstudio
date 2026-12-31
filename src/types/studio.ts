@@ -82,7 +82,7 @@ export type SettingsStatus = {
   depthModelAvailable: boolean;
 };
 
-export const RELIEF_ENGINE_VERSION = "print-check-v13";
+export const RELIEF_ENGINE_VERSION = "lithophane-v14";
 
 export const optimalResolution: Record<QualityProfile, number> = {
   fast: 192,

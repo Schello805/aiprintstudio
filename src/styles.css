@@ -837,3 +837,29 @@ footer { padding:17px 36px; border-top:1px solid #1c2028; display:flex; justify-
 .layer-view {position:absolute;inset:0;align-items:center;justify-content:center;padding:38px 10px 12px;background:#151d26}
 .preview-section .layer-view canvas {width:100%!important;height:0!important;flex:1;min-height:0;object-fit:contain}
 .layer-view label,.layer-view input {display:block;width:94%;text-align:center;accent-color:#abef79}
+
+/* Size controls to the editor pane, independently of the preview width. */
+.settings-section .conversion-options { container-type:inline-size; }
+.settings-section .printer-controls { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1.8fr) repeat(2,minmax(0,1fr)); gap:10px; margin:0; }
+.printer-controls .plan-actions { display:contents; }
+.printer-controls label { display:grid; gap:5px; font-size:11px; font-weight:600; min-width:0; }
+.printer-controls select { width:100%; min-width:0; min-height:36px; font-size:12px; }
+.printer-controls small { grid-column:1/-1; }
+.settings-section .product-options:not(.coaster-options) .product-shape-row>div { grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }
+.settings-section .product-quick-options { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.settings-section .product-quick-options strong { font-size:12px; }
+.settings-section .product-quick-options small,.settings-section .text-quality-summary span { font-size:11px; }
+.settings-section .product-options button:hover { border-color:#86bd63; }
+.settings-section .plan-actions button { flex:1 1 120px; min-height:36px; }
+@container (min-width:430px) {
+  .settings-section .parameter-grid.essential-parameters:has(> :nth-child(3)) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@container (max-width:429px) {
+  .settings-section .printer-controls { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .printer-controls>label:first-child { grid-column:1/-1; }
+  .settings-section .parameter-grid.essential-parameters:has(> :nth-child(3))>:first-child { grid-column:1/-1; }
+}
+@container (max-width:350px) {
+  .settings-section .product-options:not(.coaster-options) .product-shape-row>div { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .settings-section .product-quick-options { grid-template-columns:1fr; }
+}
