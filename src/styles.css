@@ -824,3 +824,16 @@ footer { padding:17px 36px; border-top:1px solid #1c2028; display:flex; justify-
   .studio-main .topbar { padding-top:7px; }
   .studio-main .preview-print-note { font-size:10px; margin-top:7px; line-height:1.4; }
 }
+.print-plan,.layer-view {display:flex;flex-direction:column;gap:9px;color:#d7e1eb;font-size:12px;line-height:1.45}
+.print-plan {background:#121b24;border:1px solid #334151;border-radius:12px;padding:12px;margin:6px 0}
+.print-plan small,.layer-view small {color:#b0becb;font-size:11px}
+.print-plan select,.plan-actions button {color:#e4edf5;background:#1b2633;border:1px solid #445260;border-radius:7px;padding:6px;font-size:11px;cursor:pointer}
+.plan-actions,.map-row,.picked {display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.map-row {margin-top:7px}
+.print-plan i {display:inline-block;width:14px;height:14px;vertical-align:middle;border:1px solid #788697;border-radius:4px}
+.print-plan summary,.picked {cursor:pointer}
+.picked {font-size:11px}
+.picked input {width:30px;height:25px;padding:0}
+.layer-view {position:absolute;inset:0;align-items:center;justify-content:center;padding:38px 10px 12px;background:#151d26}
+.preview-section .layer-view canvas {width:100%!important;height:0!important;flex:1;min-height:0;object-fit:contain}
+.layer-view label,.layer-view input {display:block;width:94%;text-align:center;accent-color:#abef79}

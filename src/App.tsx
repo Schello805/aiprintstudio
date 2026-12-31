@@ -1,3 +1,4 @@
+import { beds, assignColors, simplify } from "./domain/print-plan";
 import { useEffect, useRef, useState } from "react";
 import { createPaletteLoader } from "./domain/palette-loader";
 import {
@@ -131,6 +132,27 @@ export function App() {
   const [colors, setColors] = useState(["#111827", "#F5F5F4", "#22C55E", "#F59E0B"]);
   const [colorMapping, setColorMapping] = useState([0, 1, 2, 3]);
   const [sideColorIndex, setSideColorIndex] = useState(0);
+  const [printer,setPrinter]=useState(Object.keys(beds)[0]);
+  const [nozzle,setNozzle]=useState(0.4);
+  const [layer,setLayer]=useState(0.2);
+  const [economy,setEconomy]=useState(false);
+  const [cleanColors,setCleanColors]=useState(true);
+  const bed=beds[printer];
+  const similar=simplify(colors);
+  function applyColors(palette:string[],mapping:number[]) {
+    const used=[...new Set(palette.filter((_,i)=>mapping.includes(i)))];
+    const targets=mapping.map(i=>Math.max(0,used.indexOf(palette[i])));
+    setColors(used); setColorCount(used.length); setColorMapping(targets);
+    setSideColorIndex(targets[darkestColorIndex(sourceColors)]??0);
+  }
+  function changeColor(old:string,next:string) {
+    applyColors(colors.map(c=>c.toUpperCase()===old.toUpperCase()?next:c),colorMapping);
+  }
+  function reduceColors(limit:number) {
+    const kept=simplify(colors,limit);
+    const indices=assignColors(colors,kept);
+    applyColors(kept,colorMapping.map(i=>indices[i]));
+  }
   const bodyColorIndex = isCoaster ? (colorMapping[lightestColorIndex(sourceColors.length ? sourceColors : colors)] ?? 0) : sideColorIndex;
   const [textDialogOpen, setTextDialogOpen] = useState(false);
   const [ai3dDialogOpen, setAi3dDialogOpen] = useState(false);
@@ -143,7 +165,7 @@ export function App() {
     source: file?.path, studioTool, widthMm, coasterHeightMm, baseMm, reliefMm,
     profile, processingMode, includeLogoBackground, productShape, coasterShape,
     borderMm, holeDiameterMm, curveAngle, multicolorEnabled, sourceColors, colors,
-    colorMapping, sideColorIndex
+    colorMapping, sideColorIndex, nozzle, layer, economy, cleanColors
   });
   const resultStale = Boolean(result && generatedInputKey !== modelInputKey);
   const workflow = deriveStudioWorkflow({ hasSource: Boolean(file), busy, hasResult: Boolean(result), stale: resultStale, hasError: Boolean(fileError && !result) });
@@ -352,10 +374,10 @@ export function App() {
         processingMode: effectiveMode,
         pipelineKind,
         includeBackground: isCoaster || wordmarkWithBackground,
-        nozzleMm: 0.4,
+        nozzleMm: nozzle, layerHeightMm: layer, economy, cleanColors,
         minimumFeatureMm: effectiveMode === "wordmark" && includeLogoBackground
-          ? 0.3
-          : minimumFeatureForMode(effectiveMode, file.suggestedProfile, repair || optimizeForStandardNozzle),
+          ? nozzle
+          : minimumFeatureForMode(effectiveMode, file.suggestedProfile, repair || optimizeForStandardNozzle) * nozzle / 0.4,
         sourceColors: multicolorEnabled ? sourceColors : [],
         colors: multicolorEnabled ? colors : [],
         colorMapping: multicolorEnabled ? colorMapping : [],
@@ -479,6 +501,20 @@ export function App() {
     }
   }
 
+  const rebuild=useRef(false);
+  useEffect(()=>{
+    if(rebuild.current){rebuild.current=false;void generateRelief();}
+  });
+  const scale=result?Math.min(1,bed[0]/result.widthMm,bed[1]/result.heightMm):1;
+  const tooLarge=scale<1 || (result?.facts?.height??0)>bed[2];
+  const fitWidth=Math.floor(widthMm*scale),fitHeight=Math.floor(coasterHeightMm*scale);
+  const canFit=scale<1 && fitWidth>=20 && (!(isCoaster && coasterShape==="rectangle") || fitHeight>=20);
+  const thin=isCoaster && baseMm<1.2;
+  const merge=multicolorEnabled && similar.length<colors.length;
+  const usedColors=colors.filter((_,i)=>i===bodyColorIndex || result?.facts?.fractions[i]);
+  const narrow=result?.facts?.narrow || !!result?.facts?.fine;
+  const enlarge=narrow && !tooLarge && widthMm*1.25<=Math.min(300,bed[0]) && (result?.heightMm??0)*1.25<=bed[1] && (!isCoaster || coasterShape!=="rectangle" || coasterHeightMm*1.25<=300);
+
   async function repairAndRegenerate() {
     await generateRelief(true);
   }
@@ -493,7 +529,7 @@ export function App() {
       tool: studioTool,
       settings: {
         widthMm, baseMm, reliefMm, smoothing, detail, processingMode, profile, raiseLightAreas,
-        multicolorEnabled, colorCount, sourceColors, colors, colorMapping, sideColorIndex,
+        printer, nozzle, layer, economy, cleanColors, multicolorEnabled, colorCount, sourceColors, colors, colorMapping, sideColorIndex,
         includeLogoBackground, optimizeForStandardNozzle,
         reduceTo250kTriangles, productShape, coasterShape, coasterHeightMm, borderMm, holeDiameterMm, curveAngle
       }
@@ -511,7 +547,7 @@ export function App() {
         tool: studioTool,
         settings: {
           widthMm, baseMm, reliefMm, smoothing, detail, processingMode, profile, raiseLightAreas,
-          multicolorEnabled, colorCount, sourceColors, colors, colorMapping, sideColorIndex,
+          printer, nozzle, layer, economy, cleanColors, multicolorEnabled, colorCount, sourceColors, colors, colorMapping, sideColorIndex,
           includeLogoBackground, optimizeForStandardNozzle, reduceTo250kTriangles,
           productShape, coasterShape, coasterHeightMm, borderMm, holeDiameterMm, curveAngle
         }
@@ -519,7 +555,7 @@ export function App() {
       if (project) void window.desktop?.saveRecovery(project).catch(() => undefined);
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [file, studioTool, widthMm, baseMm, reliefMm, smoothing, detail, processingMode, profile, raiseLightAreas, multicolorEnabled, colorCount, sourceColors, colors, colorMapping, sideColorIndex, includeLogoBackground, optimizeForStandardNozzle, reduceTo250kTriangles, productShape, coasterShape, coasterHeightMm, borderMm, holeDiameterMm, curveAngle, palettePending]);
+  }, [file, studioTool, widthMm, baseMm, reliefMm, smoothing, detail, processingMode, profile, raiseLightAreas, printer, nozzle, layer, economy, cleanColors, multicolorEnabled, colorCount, sourceColors, colors, colorMapping, sideColorIndex, includeLogoBackground, optimizeForStandardNozzle, reduceTo250kTriangles, productShape, coasterShape, coasterHeightMm, borderMm, holeDiameterMm, curveAngle, palettePending]);
 
   function applyProject(loaded: StudioProject, message: string) {
     paletteLoader.current.cancel();
@@ -527,6 +563,8 @@ export function App() {
     setActiveSection("settings");
     const settings = loaded.settings;
     setView("studio"); setStudioTool(loaded.tool); setFile(loaded.source); setPreview(loaded.source.dataUrl);
+    setPrinter(Object.hasOwn(beds,settings.printer??"") ? settings.printer! : Object.keys(beds)[0]);
+    setNozzle(settings.nozzle??0.4); setLayer(settings.layer??0.2); setCleanColors(settings.cleanColors??true); setEconomy(settings.economy??false);
     setWidthMm(settings.widthMm); setBaseMm(settings.baseMm); setReliefMm(settings.reliefMm);
     setSmoothing(settings.smoothing); setDetail(settings.detail); setProcessingMode(settings.processingMode);
     setProfile(settings.profile); setRaiseLightAreas(settings.raiseLightAreas);
@@ -725,6 +763,14 @@ export function App() {
                   <div className="section-heading"><span className="section-number">2</span><div><h3 id="settings-title">Druck einstellen</h3><p>Ergebnisart, Maße und Farben festlegen.</p></div></div>
                   <fieldset disabled={busy} className="workflow-fieldset">
             <div className="conversion-options">
+              <div className="print-plan">
+                <label>Drucker <select value={printer} onChange={e=>setPrinter(e.target.value)}>{Object.keys(beds).map(name=><option key={name}>{name}</option>)}</select></label>
+                <div className="plan-actions">
+                  <label>Düse <select value={nozzle} onChange={e=>{setNozzle(+e.target.value); setLayer(Math.min(layer,+e.target.value/2));}}>{[0.2,0.4,0.6].map(n=><option key={n} value={n}>{n.toLocaleString("de-DE")} mm</option>)}</select></label>
+                  <label>Schicht <select value={layer} onChange={e=>setLayer(+e.target.value)}>{[0.1,0.15,0.2,0.3].filter(n=>n<=nozzle/2).map(n=><option key={n} value={n}>{n.toLocaleString("de-DE")} mm</option>)}</select></label>
+                </div>
+                <small>{Number.isFinite(bed[0]) && `Anycubic · ${bed.join(" × ")} mm · `}Diese Werte auch im Slicer einstellen.</small>
+              </div>
               {studioTool === "image" ? <div className="option-group">
                 <div className="option-heading"><span className="option-label">ERGEBNISART</span><span className="quality-pill">Qualität wird automatisch eingestellt</span></div>
                 <div className="mode-grid primary-modes">
@@ -762,7 +808,7 @@ export function App() {
                       ? <NumberField label="DICKE" tooltip="Gesamtdicke des Untersetzers. Alle Motivfarben liegen auf derselben ebenen Oberseite." value={baseMm} unit="mm" min={0.8} max={10} step={0.2} setValue={setBaseMm} />
                       : <NumberField label="RELIEFHÖHE" tooltip={parameterTooltips.relief} value={reliefMm} unit="mm" min={0.5} max={20} step={0.5} setValue={setReliefMm} />}
                   </div>
-                  {isCoaster && <p className="notice">{coasterShape === "rectangle" && "Ecken: 2 mm Radius. "}Kanten oben und unten gerundet: {Math.min(0.4, baseMm / 4).toFixed(1).replace(".", ",")} mm Radius. Die großen Flächen bleiben eben. Motiv {Math.min(0.6, baseMm - 0.2).toFixed(1).replace(".", ",")} mm tief; Rand und Körper in Hintergrundfarbe. Druckexport: Motivseite unten, zuerst bis zu drei Farbschichten bei 0,2 mm, danach Hintergrundfarbe.</p>}
+                  {isCoaster && <p className="notice">{coasterShape === "rectangle" && "Ecken: 2 mm Radius. "}Kanten oben und unten gerundet: {Math.min(0.4, baseMm / 4).toFixed(1).replace(".", ",")} mm Radius. Die großen Flächen bleiben eben. Motiv {Math.min(economy?2*layer:0.6, baseMm - 0.2).toFixed(1).replace(".", ",")} mm tief; Rand und Körper in Hintergrundfarbe. Druckexport: Motivseite unten, zuerst {Math.ceil(Math.min(economy?2*layer:0.6,baseMm-0.2)/layer)} Farbschichten bei {layer.toLocaleString("de-DE")} mm, danach Hintergrundfarbe.</p>}
                   {studioTool === "text" && (
                     <div className="text-baseplate-card" style={{ marginBottom: 12 }}>
                       <button
@@ -847,18 +893,26 @@ export function App() {
                     {multicolorEnabled && palettePending && <p className="notice" role="status">Die Farben deiner Vorlage werden erkannt …</p>}
                     {multicolorEnabled && !palettePending && (
                       <div className="color-setup">
-                        <div className="automatic-color-heading">
-                          <div><strong>Farben automatisch erkannt</strong><span>{colorCount} Druckfarben · {isCoaster ? "Hintergrundfarbe für Seiten und Unterbau" : "dunklste Farbe automatisch für Seiten und Tragkörper"}</span></div>
-                          <SettingTooltip text={isCoaster ? "Das Motiv liegt nur in der dünnen Decklage. Die hellste Motivfarbe bildet den Hintergrund und den einfarbigen Körper darunter." : "Die App erkennt Farbanzahl, Motivfarben und die geeignete dunkle Farbe für Seiten und Tragkörper automatisch. Eine manuelle Korrektur ist nicht nötig.\nBeispiel: Rot, Weiß, Schwarz und Gelb werden direkt passenden 3MF-Materialien zugeordnet."} />
-                        </div>
-                        <div className="color-swatches read-only" aria-label="Automatisch erkannte Druckfarben">
-                          {colors.map((color, index) => (
-                            <div className="color-swatch" key={index}>
-                              <span className="detected-color" style={{ background: color }} />
-                              <span><strong>Filament {index + 1}</strong><small>{sourceColors[index]} → {color}</small></span>
-                              {index === bodyColorIndex && <small className="carrier-badge">{isCoaster ? "Hintergrund" : "Seiten"}</small>}
-                            </div>
-                          ))}
+                        <div className="print-plan">
+                          <strong>{sourceColors.length} Bildfarben → {colors.length} Filamente</strong>
+                          <small>Wähle die eingelegten Farben hier oder klicke in der 3D-Ansicht auf eine Motivfarbe. Gleiche Farben teilen sich einen Platz.</small>
+                          <div className="color-swatches">{colors.map((c,i)=><label className="color-swatch" key={i}>
+                            <input type="color" aria-label={`Filament ${i+1}`} value={c} onChange={e=>changeColor(c,e.target.value.toUpperCase())}/>
+                            <span>Filament {i+1}<small>{c} {i===bodyColorIndex && (isCoaster?"· Körper":"· Seiten")}</small></span>
+                          </label>)}</div>
+                          <div className="plan-actions">
+                            <button onClick={()=>applyColors(colors,assignColors(sourceColors,colors))}>Automatisch zuordnen</button>
+                            {colors.length>1 && <button onClick={()=>reduceColors(colors.length-1)}>Eine Farbe weniger</button>}
+                            <button onClick={()=>applyColors(sourceColors,sourceColors.map((_,i)=>i))}>Originalfarben zurücksetzen</button>
+                          </div>
+                          <details><summary>Bildfarben einzeln zuordnen</summary>
+                            {sourceColors.map((c,i)=><label className="map-row" key={i}><i style={{background:c}}/>{c} →
+                              <select value={colorMapping[i]??i} onChange={e=>applyColors(colors,sourceColors.map((_,j)=>j===i?+e.target.value:colorMapping[j]??j))}>
+                                {colors.map((v,k)=><option key={k} value={k}>Filament {k+1} · {v}</option>)}
+                              </select></label>)}
+                          </details>
+                          {isCoaster && layer<0.3 && <label><input type="checkbox" checked={economy} onChange={e=>setEconomy(e.target.checked)}/> Farbwechsel sparen · nur zwei Motivschichten<br/><small>Bei hellen Farben kann der Unterbau durchscheinen.</small></label>}
+                          <label><input type="checkbox" checked={cleanColors} onChange={e=>setCleanColors(e.target.checked)}/> Isolierte Rasterflecken unter {nozzle.toLocaleString("de-DE")} mm bereinigen</label>
                         </div>
                       </div>
                     )}
@@ -877,6 +931,38 @@ export function App() {
                   <div className="section-heading"><span className="section-number">3</span><div><h3 id="review-title">Modell prüfen</h3><p>Kontrolliere Form und Farben in der Vorschau rechts.</p></div></div>
                   {result && !busy ? <>
                     <ReliefResultSummary result={result} stale={resultStale} optimize={() => void repairAndRegenerate()} />
+                    {!resultStale && <div className="print-plan">
+                      {isCoaster && !economy && layer<0.3 && result.slicer.colorChanges>0 && <button className="workflow-next" onClick={()=>{setEconomy(true);rebuild.current=true;}}>Auf zwei Farbschichten reduzieren · geringere Deckkraft möglich</button>}
+                      <strong>Druckprüfung · {result.options.colors.length || 1} Filamente</strong>
+                      <span>{result.geometryValidation.valid?"✓ Geschlossene Geometrie":"⚠ Geometrie prüfen"} · {isCoaster?"Motiv unten":"Grundfläche unten"}</span>
+                      {Number.isFinite(bed[0]) && <span>{tooLarge?"⚠ Modell größer als der Bauraum":"✓ Passt in den Bauraum"}</span>}
+                      {result.facts && <>
+                        <span>{result.facts.overhang>0.5 ? "⚠ Steile Überhänge – Stützen im Slicer prüfen" : "✓ Keine größeren steilen Überhänge erkannt"}</span>
+                        {!!result.facts.cleaned && <span>✓ {result.facts.cleaned} kleine Farbflecken entfernt</span>}
+                        {!!result.facts.specks && <span>⚠ {result.facts.specks} winzige Farbflecken</span>}
+                        {narrow && <span>⚠ Stichprobe zeigt Details unter {nozzle.toLocaleString("de-DE")} mm. Mit feinerer Düse drucken oder Motiv vergrößern.</span>}
+                        {enlarge && <button className="workflow-next" onClick={()=>{
+                          setWidthMm(widthMm*1.25);
+                          if(isCoaster && coasterShape==="rectangle")setCoasterHeightMm(coasterHeightMm*1.25);
+                          rebuild.current=true;
+                        }}>Um 25 % vergrößern und neu prüfen</button>}
+                      </>}
+                      {isCoaster && multicolorEnabled && result.facts && usedColors.length<colors.length && <button className="workflow-next" onClick={()=>{
+                        const mapping=assignColors(colors,usedColors);
+                        applyColors(usedColors,colorMapping.map(i=>mapping[i]));
+                        rebuild.current=true;
+                      }}>Ungenutzte Filamente entfernen · {colors.length} → {usedColors.length}</button>}
+                      {merge && <span>Ähnliche Farben · {colors.length} → {similar.length} Filamente</span>}
+                      {thin && <span>Untersetzer auf 1,2 mm verstärken</span>}
+                      {canFit && <span>Auf {fitWidth} mm Breite verkleinern</span>}
+                      {(merge || thin || canFit || !!result.facts?.specks) && <button className="workflow-next" onClick={()=>{
+                        if(merge)reduceColors(colors.length);
+                        if(thin)setBaseMm(1.2);
+                        if(canFit){setWidthMm(fitWidth);if(isCoaster && coasterShape==="rectangle")setCoasterHeightMm(fitHeight);}
+                        if(result.facts?.specks)setCleanColors(true);
+                        rebuild.current=true;
+                      }}>Vorschläge anwenden und neu prüfen</button>}
+                    </div>}
                     <details className="print-estimate"><summary>Druckzeit & Material einschätzen</summary><SlicerAnalysisCard result={result} /></details>
                     {!resultStale && <button className="workflow-next" onClick={() => jumpTo("studio-export")}>Weiter zum Speichern <ChevronRight size={16} /></button>}
                   </> : <p className="workflow-help">{busy ? "Dein Modell wird gerade erstellt. Der Fortschritt erscheint rechts." : "Erstelle zuerst dein Modell in Schritt 2. Danach kannst du hier das Ergebnis prüfen."}</p>}
@@ -890,7 +976,7 @@ export function App() {
               <div className="studio-output">
                 <section className={`workflow-section preview-section${resultStale ? " is-stale" : ""}`} id="studio-preview" tabIndex={-1} aria-labelledby="preview-title" onFocusCapture={() => setActiveSection("review")} onPointerDown={() => setActiveSection("review")}>
                   <div className="section-heading"><div><h3 id="preview-title">Deine 3D-Vorschau</h3><p>{busy ? "Die Vorschau entsteht gerade auf deinem Mac." : resultStale ? "Noch die bisherige Version – bitte links aktualisieren." : result ? "Ziehen zum Drehen · Scrollen zum Zoomen." : "Erstelle links dein Modell. Die Vorschau bleibt hier sichtbar."}</p></div><span className={`model-status ${resultStale ? "changed" : result ? "ready" : ""}`}>{busy ? "Wird erstellt" : resultStale ? "Nicht aktuell" : result ? "Aktuell" : "Noch kein Modell"}</span></div>
-                  {busy ? <ReliefLoadingPreview progress={reliefProgress} onCancel={() => void cancelRelief()} /> : result ? <ReliefPreview result={result} /> : <ReliefPreviewPlaceholder ready={Boolean(file)} />}
+                  {busy ? <ReliefLoadingPreview progress={reliefProgress} onCancel={() => void cancelRelief()} /> : result ? <ReliefPreview result={result} recolor={multicolorEnabled && !resultStale ? (old,next)=>{changeColor(old,next);rebuild.current=true;} : undefined} /> : <ReliefPreviewPlaceholder ready={Boolean(file)} />}
                   {result?.options.pipelineKind === "coaster" && <p className="preview-print-note">Die Vorschau zeigt die fertige Motivseite. Für den Druck liegt diese Seite in der 3MF automatisch unten auf dem Druckbett.</p>}
                 </section>
               </div>

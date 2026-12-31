@@ -122,7 +122,7 @@ interface Window {
       processingMode: "auto" | "vector" | "wordmark" | "depth" | "height" | "coaster";
       pipelineKind: "auto" | "emblem" | "wordmark" | "text" | "photo" | "lithophane" | "coaster";
       includeBackground: boolean;
-      nozzleMm: number;
+      nozzleMm: number; layerHeightMm?: number; cleanColors?: boolean; economy?: boolean;
       minimumFeatureMm: number;
       sourceColors: string[];
       colors: string[];
@@ -150,7 +150,7 @@ interface Window {
         processingMode: "auto" | "vector" | "wordmark" | "depth" | "height" | "coaster";
         pipelineKind: "auto" | "emblem" | "wordmark" | "text" | "photo" | "lithophane" | "coaster";
         includeBackground: boolean;
-        nozzleMm: number;
+        nozzleMm: number; layerHeightMm?: number; cleanColors?: boolean; economy?: boolean;
         minimumFeatureMm: number;
         sourceColors: string[];
         colors: string[];
@@ -169,6 +169,8 @@ interface Window {
       geometryValidation: { valid: boolean; errors: string[]; warnings: string[]; stats: { boundaryEdges: number; nonManifoldEdges: number; degenerateTriangles: number; invalidTriangles: number; duplicateTriangles: number; connectedComponents: number } };
       contourQuality: { score: number; shortEdgeRatio: number; sliverTriangleRatio: number; edgeLengthVariation: number };
       fileBytes: { stl: number; threeMf: number };
+      sectionMesh?: {positions:number[];indices:number[]};
+      facts?: {narrow?:boolean; fractions: number[]; overhang: number; height: number; minZ: number; specks?: number; fine?: number; cleaned?: number};
       slicer: { layerHeightMm: number; layerCount: number; estimatedMinutes: number; filamentMeters: number; materialGrams: number; colorChanges: number };
       heightmapDataUrl: string;
       preview: {

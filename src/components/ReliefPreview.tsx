@@ -1,3 +1,4 @@
+import { LayerView } from "./LayerView";
 import { OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { Box, CheckCircle2, Wrench, X } from "lucide-react";
@@ -8,7 +9,9 @@ import { isExcellentReliefResult, type ReliefResult } from "../types/studio";
 import { defaultPreviewBackground } from "../domain/preview-background";
 import { SaveExportButton } from "./CommonControls";
 
-export function ReliefPreview({ result }: { result: NonNullable<ReliefResult> }) {
+export function ReliefPreview({ result, recolor }: { recolor?: (color:string,next:string)=>void; result: NonNullable<ReliefResult> }) {
+  const [layers,setLayers]=useState(false);
+  const [picked,setPicked]=useState("");
   const modelSize = Math.max(result.widthMm, result.heightMm);
   const [materialView, setMaterialView] = useState<"original" | "white" | "black" | "gold" | "light" | "normals" | "wireframe">(result.options.outputMode === "lithophane" ? "light" : "original");
   const [showGrid, setShowGrid] = useState(true);
@@ -52,9 +55,9 @@ export function ReliefPreview({ result }: { result: NonNullable<ReliefResult> })
 
   return (
     <div className="preview-card">
-      <div className="panel-label">{result.options.pipelineKind === "coaster" ? "3D-VORSCHAU · FERTIGE MOTIVSEITE" : "3D-VORSCHAU · ZIEHEN ZUM DREHEN"}</div>
+      <div className="panel-label">{layers ? "SCHICHTVORSCHAU" : result.options.pipelineKind === "coaster" ? "3D-VORSCHAU · FERTIGE MOTIVSEITE" : "3D-VORSCHAU · ZIEHEN ZUM DREHEN"}</div>
       <div className="preview-canvas">
-        <Canvas
+        {layers ? <LayerView result={result}/> : <Canvas
           key={`${result.stlPath}-${cameraRevision}`}
           camera={{ position: [modelSize * 0.82, modelSize * 0.72, modelSize * 1.25], fov: 31 }}
           dpr={[1.5, 2.5]}
@@ -66,7 +69,10 @@ export function ReliefPreview({ result }: { result: NonNullable<ReliefResult> })
         <directionalLight position={[-50, 35, -60]} intensity={isEmblemPreview ? 0.7 : 1.1} color="#b6d7ff" />
         {materialView === "light" && <pointLight position={[0, -modelSize * 0.45, 0]} intensity={180} color="#ffdca0" distance={modelSize * 2.5} />}
         {geometries.map(({ geometry, color }, index) => (
-          <mesh geometry={geometry} key={`${color}-${index}`}>
+          <mesh onClick={event=>{
+            if(event.delta>4 || !recolor || materialView!=="original")return;
+            event.stopPropagation(); setPicked(color);
+          }} geometry={geometry} key={`${color}-${index}`}>
             {materialView === "normals" ? <meshNormalMaterial side={THREE.DoubleSide} />
               : materialView === "wireframe" ? <meshBasicMaterial color="#79c7ff" wireframe />
               : materialView === "light" ? <meshPhysicalMaterial color="#fff4d6" roughness={0.4} transmission={0.72} thickness={result.options.baseMm + result.options.reliefMm} transparent opacity={0.94} side={THREE.DoubleSide} />
@@ -75,9 +81,12 @@ export function ReliefPreview({ result }: { result: NonNullable<ReliefResult> })
         ))}
         {showGrid && <gridHelper args={[modelSize * 1.6, 18, previewBackground === "dark" ? "#2e3944" : "#89939D", previewBackground === "dark" ? "#1b222b" : "#CDD2D6"]} />}
         <OrbitControls makeDefault autoRotate={autoRotate} autoRotateSpeed={1.6} target={[0, result.options.baseMm + result.options.reliefMm / 2, 0]} minDistance={modelSize * 0.72} maxDistance={modelSize * 2.8} enableDamping />
-        </Canvas>
+        </Canvas>}
       </div>
       <div className="preview-tools" aria-label="3D-Prüfansichten">
+        <button className={layers?"active":""} onClick={()=>setLayers(!layers)}>{layers?"Zur 3D-Ansicht":"Schichten"}</button>
+        {!layers && <>
+        {recolor && picked && materialView==="original" && <label className="picked">Farbe ändern <input type="color" value={picked} onChange={e=>recolor(picked,e.target.value.toUpperCase())}/></label>}
         <select value={materialView} onChange={(event) => setMaterialView(event.target.value as typeof materialView)} aria-label="Materialansicht">
           <option value="original">Originalfarben</option><option value="white">Weißes PLA</option><option value="black">Schwarzes PLA</option><option value="gold">Gold Silk</option><option value="light">Lithophan-Licht</option><option value="normals">Normalen prüfen</option><option value="wireframe">Drahtgitter</option>
         </select>
@@ -88,7 +97,7 @@ export function ReliefPreview({ result }: { result: NonNullable<ReliefResult> })
           onClick={() => setBackgroundOverride({ key: backgroundKey, value: previewBackground === "dark" ? "light" : "dark" })}
           title="Wechselt nur den Hintergrund der Vorschau. Der Export bleibt unverändert."
         >Hintergrund: {previewBackground === "dark" ? "Schwarz" : "Weiß"}</button>
-        <button onClick={() => setCameraRevision((current) => current + 1)}>Kamera zurücksetzen</button>
+        <button onClick={() => setCameraRevision((current) => current + 1)}>Kamera zurücksetzen</button></>}
       </div>
     </div>
   );
@@ -202,14 +211,18 @@ export function SlicerAnalysisCard({ result }: { result: NonNullable<ReliefResul
   return (
     <section className="slicer-card">
       <div className="slicer-summary">
-        <div className="slicer-title"><div><strong>Lokale Druckschätzung</strong><span>0,4-mm-Düse · {result.slicer.layerHeightMm.toFixed(1).replace(".", ",")} mm Schichthöhe</span></div><SettingTooltip text={"Schätzt den späteren Druck lokal aus der Modellgeometrie.\nBeispiel: Prüfe vor dem Export grob Druckdauer, Materialbedarf, Schichten und Farbwechsel."} /></div>
+        <div className="slicer-title"><div><strong>Lokale Druckschätzung</strong><span>{result.options.nozzleMm?.toLocaleString("de-DE")}-mm-Düse · {result.slicer.layerHeightMm.toString().replace(".", ",")} mm Schichthöhe</span></div><SettingTooltip text={"Schätzt den späteren Druck lokal aus der Modellgeometrie.\nBeispiel: Prüfe vor dem Export grob Druckdauer, Materialbedarf, Schichten und Farbwechsel."} /></div>
         <dl>
           <div><dt>Druckzeit <SettingTooltip text={"Geometriebasierte Näherung für die reine Druckdauer.\nBeispiel: Bewegungs- und Beschleunigungswerte deines Druckerprofils können die echte Zeit verändern."} /></dt><dd>ca. {Math.floor(result.slicer.estimatedMinutes / 60)} h {result.slicer.estimatedMinutes % 60} min</dd></div>
           <div><dt>Material <SettingTooltip text={"Schätzt Gewicht und Filamentlänge mit PLA-Dichte und 1,75-mm-Filament.\nBeispiel: Andere Materialien und die Fülldichte im Slicer verändern den realen Verbrauch."} /></dt><dd>{result.slicer.materialGrams.toFixed(1)} g · {result.slicer.filamentMeters.toFixed(1)} m</dd></div>
-          <div><dt>Schichten <SettingTooltip text={"Berechnet die Zahl der horizontalen Lagen aus Modellhöhe und 0,2-mm-Schichthöhe.\nBeispiel: 5,4 mm Modellhöhe ergeben ungefähr 27 Schichten."} /></dt><dd>{result.slicer.layerCount}</dd></div>
+          <div><dt>Schichten <SettingTooltip text={"Berechnet die Zahl der horizontalen Lagen aus Modellhöhe und gewählter Schichthöhe.\nBeispiel: 5,4 mm Modellhöhe ergeben ungefähr 27 Schichten."} /></dt><dd>{result.slicer.layerCount}</dd></div>
           <div><dt>Farbwechsel <SettingTooltip text={"Schätzt notwendige Wechsel zwischen den aktivierten AMS-Farben über alle Schichten.\nBeispiel: Mehr gleichzeitig sichtbare Farben erhöhen Wechsel und Druckdauer."} /></dt><dd>{result.slicer.colorChanges}</dd></div>
         </dl>
       </div>
+      {result.facts && result.options.colors.length>1 && <div className="print-plan">
+        {result.options.colors.map((c,i)=><span key={i}><i style={{background:c}}/> Filament {i+1} · ca. {((result.facts?.fractions[i]??0)*result.slicer.materialGrams).toFixed(2)} g</span>)}
+        <small>{result.options.pipelineKind==="coaster"?"Aus den Volumen der Farbkörper":"Grobe Aufteilung nach sichtbaren Flächen und Höhe"} · Vollmaterial PLA, ohne Spülverluste</small>
+      </div>}
       <small>Geometriebasierte lokale Schätzung – die endgültige Druckzeit hängt vom Druckerprofil im Slicer ab.</small>
     </section>
   );

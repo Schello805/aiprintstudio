@@ -1,3 +1,4 @@
+import { printFacts, narrowWalls } from "./print-analysis.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import sharp from "sharp";
@@ -221,7 +222,7 @@ export async function createSvgPathRelief(
   const colors = options.colors.length
     ? options.colors.map(color => color.toUpperCase())
     : ["#B7F58A"];
-  const sourcePalette = options.sourceColors.length === options.colors.length && options.sourceColors.length
+  const sourcePalette = options.sourceColors.length
     ? options.sourceColors : colors;
   const rgb = (hex: string): [number, number, number] => [
     parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)
@@ -283,7 +284,7 @@ export async function createSvgPathRelief(
   const stlPath = join(outputDirectory, `${stem}-relief.stl`);
   const threeMfPath = join(outputDirectory, `${stem}-relief.3mf`);
   await Promise.all([writeFile(stlPath, stlBuffer), writeFile(threeMfPath, threeMfBuffer)]);
-  const layerHeightMm = 0.2;
+  const layerHeightMm = options.layerHeightMm ?? 0.2;
   const maximumHeight = options.includeBackground ? options.baseMm + options.reliefMm : options.reliefMm;
   const layerCount = Math.max(1, Math.ceil(maximumHeight / layerHeightMm));
   const printability: PrintabilityReport = {
@@ -295,7 +296,7 @@ export async function createSvgPathRelief(
       { label: "Exportprüfung", status: "ok", detail: "STL und 3MF wurden validiert." },
       { label: "Grundplatte", status: "ok", detail: `${options.baseMm.toFixed(1)} mm sind stabil.` },
       { label: "Konturen", status: "ok", detail: "SVG-Pfade werden direkt verwendet." },
-      { label: "Mindestbreite", status: "ok", detail: "Bitte im Slicer prüfen, falls die SVG sehr feine Linien enthält." }
+      { label: "Schrift", status: "ok", detail: "Vektorkonturen erhalten. Die Breitenprüfung erfolgt stichprobenartig." }
     ]
   };
   const preview = buildCanonicalMeshPreview(exportMesh, options.widthMm, heightMm, surfaceMaterials, colors);
@@ -313,17 +314,18 @@ export async function createSvgPathRelief(
     geometryValidation,
     contourQuality: analyseContourQuality(exportMesh, options.nozzleMm),
     fileBytes: { stl: stlBuffer.length, threeMf: threeMfBuffer.length },
+    facts: { ...printFacts(exportMesh, surfaceMaterials, colors.length, bodyIndex, undefined, layerHeightMm), narrow: narrowWalls(exportMesh,maximumHeight-options.reliefMm/2,options.nozzleMm) },
     slicer: {
       layerHeightMm,
       layerCount,
       estimatedMinutes: Math.max(1, Math.ceil(printability.estimatedVolumeCm3 * 2 + layerCount * 0.12 + Math.max(0, colors.length - 1) * layerCount * 0.12)),
-      filamentMeters: printability.estimatedVolumeCm3 * 1000 / 2.98 / 1000,
+      filamentMeters: printability.estimatedVolumeCm3 * 1000 / (Math.PI * (1.75 / 2) ** 2) / 1000,
       materialGrams: printability.estimatedVolumeCm3 * 1.24,
       colorChanges: Math.max(0, colors.length - 1) * layerCount
     },
     heightmapDataUrl: `data:image/png;base64,${heightmapPng.toString("base64")}`,
     preview,
-    colorRegions: colors.map((color) => ({ sourceColor: color, targetIndex: colors.indexOf(color), coveragePercent: 0 }))
+    colorRegions: sourcePalette.map((color, i) => ({ sourceColor: color, targetIndex: options.colorMapping[i] ?? i, coveragePercent: 0 }))
   };
 }
 

@@ -16,6 +16,7 @@ export const studioProjectSchema = z.object({
     smoothing:z.number().min(0).max(8), detail:z.number().min(0).max(2),
     processingMode:z.enum(["auto","vector","wordmark","depth","height","coaster"]),
     profile:z.enum(["fast","balanced","fine","photo","logo"]), raiseLightAreas:z.boolean(),
+    printer:z.string().optional(), nozzle:z.number().min(0.2).max(0.6).optional(), layer:z.number().min(0.1).max(0.3).optional(), economy:z.boolean().optional(), cleanColors:z.boolean().optional(),
     multicolorEnabled:z.boolean(), colorCount:z.number().int().min(1).max(16),
     sourceColors:z.array(color).min(1).max(16), colors:z.array(color).min(1).max(16),
     colorMapping:z.array(z.number().int().min(0)).max(16).optional(), sideColorIndex:z.number().int().min(0),
@@ -24,7 +25,7 @@ export const studioProjectSchema = z.object({
     coasterShape:z.enum(["circle","rectangle"]).optional(), coasterHeightMm:z.number().min(20).max(300).optional(),
     borderMm:z.number().min(0).max(12).optional(), holeDiameterMm:z.number().min(0).max(20).optional(), curveAngle:z.number().min(0).max(90).optional()
   }).passthrough().superRefine((s,ctx) => {
-    if(s.sideColorIndex >= s.colors.length || s.colorCount !== s.colors.length || s.sourceColors.length !== s.colors.length || s.colorMapping?.some(i=>i>=s.colors.length)) {
+    if(s.sideColorIndex >= s.colors.length || s.colorCount !== s.colors.length || (s.sourceColors.length !== s.colors.length && s.colorMapping?.length !== s.sourceColors.length) || s.colorMapping?.some(i=>i>=s.colors.length)) {
       ctx.addIssue({code:z.ZodIssueCode.custom,message:"Die gespeicherte Farbzuordnung ist ungültig."});
     }
   })

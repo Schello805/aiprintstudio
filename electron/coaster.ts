@@ -1,3 +1,4 @@
+import { cleanIslands, printFacts, narrowWalls } from "./print-analysis.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import sharp from "sharp";
@@ -26,7 +27,7 @@ function turnOverCoaster(mesh: Mesh, heightMm: number, thicknessMm: number): Mes
 
 export async function createCoasterRelief(imagePath: string, outputDirectory: string, options: ReliefOptions, onProgress: (progress: ReliefProgress) => void): Promise<ReliefResult> {
   const colors = options.colors.length ? options.colors : ["#B7F58A"];
-  const sourceColors = options.sourceColors.length === colors.length ? options.sourceColors : colors;
+  const sourceColors = options.sourceColors.length ? options.sourceColors : colors;
   const lightness = (color: string) => [1, 3, 5].reduce((sum, offset) => sum + parseInt(color.slice(offset, offset + 2), 16), 0);
   const backgroundSourceIndex = sourceColors.reduce((best, color, index) => lightness(color) > lightness(sourceColors[best]) ? index : best, 0);
   const backgroundIndex = options.colorMapping[backgroundSourceIndex] ?? backgroundSourceIndex;
@@ -37,14 +38,15 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
   const columns = Math.max(2, Math.round(options.resolution * options.widthMm / longestSide));
   const rows = Math.max(2, Math.round(options.resolution * heightMm / longestSide));
   const cellColumns = columns - 1, cellRows = rows - 1;
-  const motifDepth = Math.min(coasterMotifDepthMm, options.baseMm - 0.2);
+  const motifDepth = Math.min(coasterMotifDepthMm, options.baseMm - 0.2, options.economy ? 2*(options.layerHeightMm ?? 0.2) : Infinity);
   const motifBottom = options.baseMm - motifDepth;
   const edgeRadius = Math.min(coasterEdgeRadiusMm, options.baseMm / 4);
   options = { ...options, sideColorIndex: backgroundIndex, shape, includeBackground: true, borderMm: 0, borderHeightMm: 0, holeDiameterMm: 0, curveAngle: 0 };
   onProgress({ phase: "Motivfarben lesen", detail: "Hintergrundfarbe und dünne Farbdecklage werden vorbereitet …", progress: 18 });
   const rgba = await sharp(imagePath).rotate().resize(columns, rows, { fit: "contain", background }).flatten({ background }).ensureAlpha().raw().toBuffer();
-  const assignments = buildColorCellAssignments(rgba, Array(cellColumns * cellRows).fill(true), columns, rows, sourceColors)
-    .map(index => options.colorMapping[index] ?? index);
+  const detected = buildColorCellAssignments(rgba, Array(cellColumns * cellRows).fill(true), columns, rows, sourceColors);
+  const islands = cleanIslands(detected.map(index => options.colorMapping[index] ?? index), cellColumns, options.widthMm/cellColumns, heightMm/cellRows, options.nozzleMm, backgroundIndex, !!options.cleanColors);
+  const assignments = islands.output;
   const module = await getManifold();
   const resources: Array<{ delete: () => void }> = [];
   const track = <T extends { delete: () => void }>(resource: T): T => { resources.push(resource); return resource; };
@@ -150,8 +152,8 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
   const volumeCm3 = estimateMeshVolume(exportMesh) / 1000;
   const triangleCount = Math.max(...validations.map(result => result.triangleCount));
   const thin = options.baseMm < 1.2;
-  const layerHeightMm = 0.2, layerCount = Math.ceil(options.baseMm / layerHeightMm);
-  const colorChanges = Math.max(0, colors.length - 1) * Math.ceil(motifDepth / layerHeightMm);
+  const layerHeightMm = options.layerHeightMm ?? 0.2, layerCount = Math.ceil(options.baseMm / layerHeightMm);
+  const colorChanges = Math.max(0, exportParts.length - 1) * Math.ceil(motifDepth / layerHeightMm);
   const stem = sanitizeStem(basename(options.sourceName || imagePath, extname(options.sourceName || imagePath)));
   const stlPath = join(outputDirectory, `${stem}-untersetzer.stl`), threeMfPath = join(outputDirectory, `${stem}-untersetzer.3mf`);
   await mkdir(outputDirectory, { recursive: true });
@@ -163,14 +165,15 @@ export async function createCoasterRelief(imagePath: string, outputDirectory: st
     geometryValidation, contourQuality: analyseContourQuality(exportMesh, options.nozzleMm),
     printability: { score: thin ? 75 : 100, status: thin ? "warning" : "ready", issues: [thin ? "Untersetzer dünner als 1,2 mm." : "Keine offensichtlichen Druckprobleme erkannt."], estimatedVolumeCm3: volumeCm3, checks: [
       { label: "Unterbau", status: "ok", detail: `${motifBottom.toFixed(1)} mm in Hintergrundfarbe.` },
-      { label: "Motivtiefe", status: "ok", detail: `${motifDepth.toFixed(1)} mm; ${Math.round(motifDepth / layerHeightMm)} Schichten bei 0,2 mm.` },
+      { label: "Motivtiefe", status: "ok", detail: `${motifDepth.toFixed(1)} mm; ${Math.round(motifDepth / layerHeightMm)} Schichten bei ${layerHeightMm.toLocaleString("de-DE")} mm.` },
       { label: "Drucklage", status: "ok", detail: "Motivseite auf dem Druckbett; danach nur Hintergrundfarbe." },
       { label: "Kanten", status: "ok", detail: `Oben und unten mit ${edgeRadius.toFixed(1)} mm Radius gerundet.` },
       { label: "Auflageflächen", status: "ok", detail: "Beidseitig eben bis zur umlaufenden Randrundung." }
     ] },
     fileBytes: { stl: stl.length, threeMf: threeMf.length },
+    facts: { narrow: exportParts.some(p=>p.material!==backgroundIndex && narrowWalls(p.mesh,motifDepth/2,options.nozzleMm)), ...printFacts(exportMesh, undefined, colors.length, backgroundIndex, exportParts, layerHeightMm), specks: options.cleanColors ? 0 : islands.specks, cleaned: options.cleanColors ? islands.specks : 0, fine: islands.fine },
     slicer: { layerHeightMm, layerCount, estimatedMinutes: Math.ceil(volumeCm3 * 1000 / 7.5 / 60 + layerCount * 0.12 + colorChanges * 0.35), filamentMeters: volumeCm3 / (Math.PI * (1.75 / 2) ** 2), materialGrams: volumeCm3 * 1.24, colorChanges },
     heightmapDataUrl: `data:image/png;base64,${heightmap.toString("base64")}`, preview,
-    colorRegions: sourceColors.map((sourceColor, index) => ({ sourceColor, targetIndex: options.colorMapping[index] ?? index, coveragePercent: assignments.filter(material => material === (options.colorMapping[index] ?? index)).length / assignments.length * 100 }))
+    colorRegions: sourceColors.map((sourceColor, index) => ({ sourceColor, targetIndex: options.colorMapping[index] ?? index, coveragePercent: detected.filter(material => material === index).length / assignments.length * 100 }))
   };
 }

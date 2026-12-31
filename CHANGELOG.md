@@ -728,3 +728,9 @@ orientiert sich an Keep a Changelog; Versionen folgen Semantic Versioning.
 ### Added
 
 - Erstes Projektfundament
+
+## 0.31.67
+
+- Projektbezogene Filamentfarben, manuelle und automatische Zuordnung, Zusammenlegen ähnlicher Farben und Auswahl am Modell.
+- Druckraumprofile aus Anycubic Slicer Next, Düsen- und Schichthöhenwahl, Modellquerschnitte, Materialanteile und Druckprüfung mit Korrekturvorschlägen.
+- Untersetzer optional mit zwei Motivschichten. Die Druckschätzung zählt nur verwendete Farbkörper.

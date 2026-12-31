@@ -79,7 +79,9 @@ it("creates a round, flat colored coaster without stretching a rectangular logo"
     }
     expect(coloredVolumes).toBe(2);
     expect(combinedVolume).toBeCloseTo(result.printability.estimatedVolumeCm3 * 1000, 1);
-    expect(result.slicer.colorChanges).toBe(9);
+    // Black is configured but absent from the mesh. Only red, yellow and white print.
+    expect(result.facts?.fractions[0]).toBe(0);
+    expect(result.slicer.colorChanges).toBe(6);
     expect((await inspectSlicerCompatibility(stl, threeMf, { widthMm: 100, heightMm: 100, colorCount: 4 })).every(report => report.compatible)).toBe(true);
     expect(result.threeMfPath).toContain("untersetzer.3mf");
   } finally { await rm(directory, { recursive: true, force: true }); }

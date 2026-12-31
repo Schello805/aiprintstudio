@@ -1,3 +1,4 @@
+import { cleanIslands, printFacts, narrowWalls } from "./print-analysis.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import sharp from "sharp";
@@ -75,7 +76,7 @@ export type ReliefOptions = {
   processingMode: "auto" | "vector" | "wordmark" | "depth" | "height" | "coaster";
   pipelineKind: ReliefPipelineKind;
   includeBackground: boolean;
-  nozzleMm: number;
+  nozzleMm: number; layerHeightMm?: number; cleanColors?: boolean; economy?: boolean;
   minimumFeatureMm: number;
   sourceColors: string[];
   colors: string[];
@@ -112,7 +113,9 @@ export type ReliefResult = {
   geometryValidation: GeometryValidationReport;
   contourQuality: ContourQualityReport;
   fileBytes: { stl: number; threeMf: number };
-  slicer: {
+  sectionMesh?: {positions:number[];indices:number[]};
+      facts?: {narrow?:boolean; fractions: number[]; overhang: number; height: number; minZ: number; specks?: number; fine?: number; cleaned?: number};
+      slicer: {
     layerHeightMm: number;
     layerCount: number;
     estimatedMinutes: number;
@@ -488,14 +491,16 @@ export async function createRelief(
   const detectedColorAssignments = options.colors.length
     ? buildColorCellAssignments(
       rgba, cellMask, gridWidth, gridHeight,
-      options.sourceColors.length === options.colors.length ? options.sourceColors : options.colors,
+      options.sourceColors.length ? options.sourceColors : options.colors,
       useWordmarkMask ? detectedWordmarkPixels : undefined,
       emblemCellHeights ? { pixels: heights, cells: emblemCellHeights } : undefined
     )
     : undefined;
-  const mappedColorAssignments = detectedColorAssignments?.map((assignment) =>
+  const rawAssignments = detectedColorAssignments?.map((assignment) =>
     assignment < 0 ? assignment : (options.colorMapping[assignment] ?? assignment)
   );
+  const islands = cleanIslands(rawAssignments ?? [], gridWidth-1, options.widthMm/(gridWidth-1), heightMm/(gridHeight-1), options.nozzleMm, options.sideColorIndex, !!options.cleanColors);
+  const mappedColorAssignments = rawAssignments ? islands.output : undefined;
   const colorAssignments = mappedColorAssignments
     ? enforceUniformEdgeColor(mappedColorAssignments, cellMask, gridWidth, gridHeight, options.sideColorIndex)
     : undefined;
@@ -547,7 +552,7 @@ export async function createRelief(
     );
   let preview = transformProductPreview(planarPreview, options.widthMm, options.curveAngle, options.mirrorX);
   let printability = analysePrintability(mesh, heights, options, cellMask, gridWidth);
-  const layerHeightMm = 0.2;
+  const layerHeightMm = options.layerHeightMm ?? 0.2;
   const maximumHeight = heights.reduce((maximum, height) => Math.max(maximum, height), 0);
   const materialVolumeMm3 = printability.estimatedVolumeCm3 * 1_000;
   const filamentAreaMm2 = Math.PI * (1.75 / 2) ** 2;
@@ -642,6 +647,8 @@ export async function createRelief(
     geometryValidation,
     contourQuality,
     fileBytes: { stl: stlBuffer.length, threeMf: threeMfBuffer.length },
+    sectionMesh: { positions: exportMesh.vertices.flatMap(([x,y,z])=>[x-options.widthMm/2,z,heightMm/2-y]), indices: exportMesh.triangles.flat() },
+    facts: { narrow: narrowWalls(exportMesh,maximumHeight*0.8,options.nozzleMm), ...printFacts(exportMesh, canonicalTriangleMaterials, options.colors.length, options.sideColorIndex, undefined, layerHeightMm), specks: options.cleanColors ? 0 : islands.specks, cleaned: options.cleanColors ? islands.specks : 0, fine: islands.fine },
     slicer: { layerHeightMm, layerCount, estimatedMinutes, filamentMeters, materialGrams, colorChanges },
     heightmapDataUrl: `data:image/png;base64,${heightmapPng.toString("base64")}`,
     preview,
@@ -670,6 +677,7 @@ function validateOptions(options: ReliefOptions): ReliefOptions {
   if (!Array.isArray(options.sourceColors) || options.sourceColors.length > 16 || options.sourceColors.some((color) => !/^#[0-9a-fA-F]{6}$/.test(color))) {
     throw new Error("Die erkannte Bildpalette enthält ungültige Farben.");
   }
+  if (options.sourceColors.length > options.colors.length && options.colorMapping?.length !== options.sourceColors.length) throw new Error("Unvollständige Farbzuordnung.");
   if (!Array.isArray(options.colorMapping) || options.colorMapping.some((target) => !Number.isInteger(target) || target < 0 || target >= Math.max(1, options.colors.length))) {
     throw new Error("Die Farbflächen-Zuordnung ist ungültig.");
   }
