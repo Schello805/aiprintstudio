@@ -5,6 +5,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import JSZip from "jszip";
 import { createRelief } from "./relief";
+import { buildWordmarkPixelMask } from "./relief-masks";
 import { reliefInternals } from "./relief";
 
 function normalForTest(
@@ -973,7 +974,14 @@ describe("relief mesh", () => {
     expect(coverage).toBeLessThan(0.24);
   });
 
-  it("keeps gaps between separate strokes in automatic JPEG logos", async () => {
+  it("keeps light and coloured strokes but drops shadows on a dark gradient", () => {
+    const pixels = Buffer.alloc(100*100*4,255);
+    for(let i=0;i<10000;i++) pixels.fill(120-Math.floor(i/100),i*4,i*4+3);
+    pixels.set([19,19,19,255, 195,195,195,255, 40,95,60,255], 5050*4);
+    expect(buildWordmarkPixelMask(pixels,100,100,true).slice(5050,5053)).toEqual([false,true,true]);
+  });
+
+  it.each([false, true])("preserves JPEG logo strokes with plate set to %s", async (plate) => {
     const directory = await mkdtemp(join(tmpdir(), "auto-open-logo-"));
     try {
       const file = join(directory, "bars.jpg");
@@ -984,11 +992,12 @@ describe("relief mesh", () => {
       const result = await createRelief(file, directory, {
         widthMm: 100, baseMm: 1.6, reliefMm: 2.4, resolution: 128, invert: false,
         profile: "logo", smoothing: 2, detail: 1, processingMode: "auto",
-        includeBackground: false, nozzleMm: 0.4, minimumFeatureMm: 0,
+        pipelineKind: "emblem", includeBackground: plate, nozzleMm: 0.4, minimumFeatureMm: 0,
         sourceColors: [], colors: [], sideColorIndex: 0
       });
-      expect(result.geometryValidation.stats.connectedComponents).toBe(3);
-      expect(result.printability.estimatedVolumeCm3).toBeLessThan(6);
+      expect(result.geometryValidation.stats.connectedComponents).toBe(plate ? 1 : 3);
+      const levels = new Set(result.sectionMesh!.positions.filter((_,i) => i%3 === 1).map(z => +z.toFixed(2)));
+      expect(levels).toEqual(new Set(plate ? [0, 1.6, 4] : [0, 2.4]));
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

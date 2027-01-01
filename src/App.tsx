@@ -118,6 +118,7 @@ export function App() {
   const [smoothing, setSmoothing] = useState(2);
   const [detail, setDetail] = useState(1);
   const [processingMode, setProcessingMode] = useState<ProcessingMode>("auto");
+  const isGraphic = studioTool === "image" && ["auto", "vector", "wordmark"].includes(processingMode);
   const isCoaster = studioTool === "image" && processingMode === "coaster";
   const [includeLogoBackground, setIncludeLogoBackground] = useState(true);
   const optimizeForStandardNozzle = true;
@@ -291,7 +292,7 @@ export function App() {
     }
   }
 
-  function applySelectedImage(selected: SelectedImage) {
+  function applySelectedImage(selected: SelectedImage, textSource = false) {
     setActiveSection("settings");
     setPalettePending(true);
     void paletteLoader.current.load(selected.dataUrl, palette => {
@@ -303,21 +304,21 @@ export function App() {
     setFile(selected);
     setPreview(selected.dataUrl);
     setSourcePreviewMode("original");
-    setProfile(selected.suggestedProfile);
-    setProcessingMode(selected.format === "svg" ? "wordmark" : selected.suggestedProfile === "logo" ? "vector" : "depth");
-    if (selected.format === "svg") setIncludeLogoBackground(true);
+    setProfile("logo");
+    setProcessingMode(textSource ? "vector" : selected.format === "svg" ? "wordmark" : "auto");
+    if (!textSource) setIncludeLogoBackground(false);
     setResult(null);
     setUploadStatus(selected.format === "svg"
-      ? `${selected.width} × ${selected.height} SVG geladen · beste Qualität: echte Pfade für Logo/Text aktiv.`
+      ? `${selected.width} × ${selected.height} SVG geladen · Logo & Grafik ausgewählt.`
       : selected.suggestedProfile === "logo"
         ? `${selected.width} × ${selected.height} Pixel geladen · PNG/JPG ist erlaubt, aber mit einer SVG-Datei wird Logo-Schrift deutlich sauberer.`
-        : `${selected.width} × ${selected.height} Pixel geladen · Profil „Foto“ empfohlen.`);
+        : `${selected.width} × ${selected.height} Pixel geladen · Für ein Foto wähle „Foto & 3D-Tiefe“.`);
   }
 
   async function createTextSource(options: Parameters<NonNullable<typeof window.desktop>["createTextImage"]>[0]) {
     if (!window.desktop) throw new Error("Text zu STL ist nur in der installierten Desktop-App verfügbar.");
     const selected = await window.desktop.createTextImage(options);
-    applySelectedImage(selected);
+    applySelectedImage(selected, true);
     if (!file || studioTool!=="text") {
       setBaseMm(1.6); setReliefMm(2); setBorderMm(0); setProductShape("rounded");
       setIncludeLogoBackground(true); setMulticolorEnabled(false);
@@ -341,14 +342,18 @@ export function App() {
       // Insbesondere bleibt ein Wappen im Vektormodus und wird nicht mehr
       // stillschweigend als Wortlogo neu interpretiert.
       const textWithBaseplate = studioTool === "text" && includeLogoBackground;
-      const effectiveMode = resolveReliefMode(processingMode, file.suggestedProfile);
-      const wordmarkWithBackground = (effectiveMode === "wordmark" && (repair || includeLogoBackground)) || textWithBaseplate;
+      // A transparent SVG has no guaranteed plate path. Build a full plate
+      // from the image bounds when the user explicitly requests one.
+      const effectiveMode = isGraphic
+        ? includeLogoBackground ? "auto" : processingMode
+        : resolveReliefMode(processingMode, file.suggestedProfile);
+      const wordmarkWithBackground = (isGraphic && includeLogoBackground) || textWithBaseplate;
       const effectiveResolution = isCoaster ? 320 : studioTool==="text" ? 512 : wordmarkWithBackground
         // Feine Logo-Schriften enthalten oft Antialias-Rauschen. 512px erkennt
         // dieses Rauschen als echte Mikro-Konturen; 256px liefert sichtbar
         // ruhigere Vektorkonturen und bleibt trotzdem scharf genug für Druck.
         ? 256
-        : effectiveMode === "auto" && file.suggestedProfile === "logo"
+        : effectiveMode === "auto" && isGraphic
           ? 384
           : repair ? Math.min(384, optimalResolution[profile]) : optimalResolution[profile];
       const automaticSmoothing = automaticSmoothingForMode(effectiveMode);
@@ -359,7 +364,7 @@ export function App() {
           ? "lithophane"
           : isCoaster
             ? "coaster"
-          : effectiveMode === "vector"
+          : effectiveMode === "vector" || (isGraphic && effectiveMode === "auto")
             ? "emblem"
             : effectiveMode === "wordmark"
               ? "wordmark"
@@ -378,7 +383,7 @@ export function App() {
         pipelineKind,
         includeBackground: isCoaster || wordmarkWithBackground,
         nozzleMm: nozzle, layerHeightMm: layer, economy, cleanColors,
-        minimumFeatureMm: effectiveMode === "wordmark" && includeLogoBackground
+        minimumFeatureMm: isGraphic && includeLogoBackground
           ? nozzle
           : minimumFeatureForMode(effectiveMode, file.suggestedProfile, repair || optimizeForStandardNozzle) * nozzle / 0.4,
         sourceColors: multicolorEnabled ? sourceColors : [],
@@ -570,12 +575,13 @@ export function App() {
     setPrinter(Object.hasOwn(beds,settings.printer??"") ? settings.printer! : Object.keys(beds)[0]);
     setNozzle(settings.nozzle??0.4); setLayer(settings.layer??0.2); setCleanColors(settings.cleanColors??true); setEconomy(settings.economy??false);
     setWidthMm(settings.widthMm); setBaseMm(settings.baseMm); setReliefMm(settings.reliefMm);
-    setSmoothing(settings.smoothing); setDetail(settings.detail); setProcessingMode(settings.processingMode);
+    setSmoothing(settings.smoothing); setDetail(settings.detail); setProcessingMode(loaded.tool === "image" && (settings.processingMode === "height" || (settings.processingMode === "auto" && settings.profile === "photo"))
+      ? "depth" : settings.processingMode);
     setProfile(settings.profile); setRaiseLightAreas(settings.raiseLightAreas);
     setMulticolorEnabled(loaded.tool !== "lithophane" && settings.multicolorEnabled); setColorCount(settings.colorCount);
     setSourceColors(settings.sourceColors); setColors(settings.colors); setSideColorIndex(settings.sideColorIndex);
     setColorMapping(settings.colorMapping ?? settings.colors.map((_, index) => index));
-    setIncludeLogoBackground(settings.includeLogoBackground);
+    setIncludeLogoBackground(loaded.tool === "image" && settings.processingMode === "vector" ? false : settings.includeLogoBackground);
     setProductShape(settings.productShape ?? "source"); setBorderMm(settings.borderMm ?? 0);
     setCoasterShape(settings.coasterShape ?? "circle"); setCoasterHeightMm(settings.coasterHeightMm ?? 100);
     setHoleDiameterMm(settings.holeDiameterMm ?? 0); setCurveAngle(settings.curveAngle ?? 0);
@@ -778,14 +784,12 @@ export function App() {
               {studioTool === "image" ? <div className="option-group">
                 <div className="option-heading"><span className="option-label">ERGEBNISART</span><span className="quality-pill">Qualität wird automatisch eingestellt</span></div>
                 <div className="mode-grid primary-modes">
-                  <button aria-pressed={processingMode === "auto"} className={processingMode === "auto" ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("auto"); if (file) setProfile(file.suggestedProfile); }} aria-description={modeTooltips.auto}>
-                    <Sparkles /><div><strong>Automatisch</strong><span>Passendes Verfahren wählen lassen</span></div><SettingTooltip text={modeTooltips.auto} />
-                  </button>
-                  <button aria-pressed={processingMode === "vector"} className={processingMode === "vector" ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("vector"); setProfile("logo"); }} aria-description={modeTooltips.vector}>
-                    <Layers3 /><div><strong>Wappen & Emblem</strong><span>Innenflächen bleiben erhalten</span></div><SettingTooltip text={modeTooltips.vector} />
-                  </button>
-                  <button aria-pressed={processingMode === "wordmark"} className={processingMode === "wordmark" ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("wordmark"); setProfile("logo"); setIncludeLogoBackground(true); }} aria-description={modeTooltips.wordmark}>
-                    <Type /><div><strong>Logo mit Text</strong><span>Offene Buchstabenräume</span></div><SettingTooltip text={modeTooltips.wordmark} />
+                  <button aria-pressed={isGraphic} className={isGraphic ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => {
+                    if (isGraphic) return;
+                    setProcessingMode(file?.format === "svg" ? "wordmark" : "auto");
+                    setProfile("logo");
+                  }} aria-description={modeTooltips.auto}>
+                    <Layers3 /><div><strong>Logo & Grafik</strong><span>Wappen, Symbole und Schriftzüge</span></div><SettingTooltip text={modeTooltips.auto} />
                   </button>
                   <button aria-pressed={processingMode === "depth"} className={processingMode === "depth" ? "mode-option has-tooltip selected" : "mode-option has-tooltip"} onClick={() => { setProcessingMode("depth"); setProfile("photo"); }} aria-description={modeTooltips.depth}>
                     <Box /><div><strong>Foto & 3D-Tiefe</strong><span>Lokale KI-Tiefenschätzung</span></div><SettingTooltip text={modeTooltips.depth} />
@@ -794,6 +798,17 @@ export function App() {
                     <Circle /><div><strong>Untersetzer</strong><span>Glatte, farbige Oberseite</span></div><SettingTooltip text={modeTooltips.coaster} />
                   </button>
                 </div>
+                {isGraphic && <button className={includeLogoBackground ? "background-toggle selected" : "background-toggle"}
+                  aria-pressed={includeLogoBackground} onClick={() => {
+                    if (processingMode === "vector") setProcessingMode("auto");
+                    setIncludeLogoBackground(current => !current);
+                  }}>
+                  <Layers3 />
+                  <div><strong>Hintergrund beibehalten</strong>
+                    <span>{includeLogoBackground ? "Eine Grundplatte verbindet die Motivteile." : "Freie Zwischenräume können einzelne Druckteile ergeben."}</span>
+                  </div>
+                  <span className="toggle-track"><span /></span>
+                </button>}
               </div> : studioTool === "text" ? <div className="text-quality-summary"><Type /><div><strong>Schriftzug</strong><span>{includeLogoBackground ? `Buchstaben ${reliefMm.toLocaleString("de-DE")} mm erhaben · Gesamtdicke ${(baseMm+reliefMm).toLocaleString("de-DE")} mm` : "Einzelne Buchstaben ohne Grundplatte"}</span></div></div> : <div className="text-quality-summary"><Layers3 /><div><strong>Lithophan-Profil automatisch aktiv</strong><span>Helle Stellen sind {baseMm.toLocaleString("de-DE")} mm dünn, dunkle bis zu {(baseMm+reliefMm).toLocaleString("de-DE")} mm dick.</span></div></div>}
               <>
                   {isCoaster && <div className="product-options coaster-options">
@@ -865,30 +880,6 @@ export function App() {
                     {studioTool === "lithophane" && <label className="curve-control"><span><strong>Wölbung</strong><small>{curveAngle}° · {curveAngle ? "Gewölbt · stehend" : "Gerade · stehend"}</small></span><input type="range" min="0" max="90" step="5" value={curveAngle} onChange={(event) => setCurveAngle(Number(event.target.value))} /></label>}
                   </div>}
                   <div className="compact-option-grid">
-                  {processingMode === "wordmark" && (
-                    <>
-                      <div className={file?.format === "svg" ? "svg-workflow-note ready" : "svg-workflow-note"}>
-                        <Type />
-                        <div>
-                          <strong>{file?.format === "svg" ? "SVG-Pfade direkt aktiv" : "PNG/JPG wird lokal zu SVG vektorisiert"}</strong>
-                          <span>{file?.format === "svg" ? "Beste Qualität: Schrift und Signet werden aus echten Kurven extrudiert." : "PNG funktioniert. Für lesbare kleine Schrift, offene Buchstabenräume und glatte Konturen ist eine echte SVG-Datei aber deutlich besser."}</span>
-                        </div>
-                      </div>
-                      <button
-                        className={includeLogoBackground ? "background-toggle selected" : "background-toggle"}
-                        onClick={() => setIncludeLogoBackground((current) => !current)}
-                        aria-pressed={includeLogoBackground}
-                      >
-                        <Layers3 />
-                        <div>
-                          <strong>Hintergrund mitdrucken</strong>
-                          <span>{includeLogoBackground ? "Grundfläche bleibt erhalten; Text und Signet werden darüber angehoben" : "Nur Signet und Schrift werden freigestellt exportiert"}</span>
-                        </div>
-                        <SettingTooltip text={"Legt fest, ob die Bildfläche als zusammenhängende Grundplatte Teil des Modells bleibt.\nBeispiel: Aktiv für ein quadratisches App-Logo; deaktiviert für einen freistehenden Schriftzug."} />
-                        <span className="toggle-track"><span /></span>
-                      </button>
-                    </>
-                  )}
                   {studioTool !== "lithophane" && <div className={multicolorEnabled ? "multicolor-panel active" : "multicolor-panel"}>
                     <button className="multicolor-toggle" onClick={() => setMulticolorEnabled((current) => !current)} aria-pressed={multicolorEnabled}>
                       <Palette />

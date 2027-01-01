@@ -40,7 +40,7 @@ export function buildSubjectPixelMask(rgba: Buffer, width: number, height: numbe
   return Array.from({ length: pixelCount }, (_, i) => outside[i] === 0);
 }
 
-export function buildWordmarkPixelMask(rgba: Buffer, width: number, height: number): boolean[] {
+export function buildWordmarkPixelMask(rgba: Buffer, width: number, height: number, suppressShadows = false): boolean[] {
   const pixelCount = width * height;
   if (hasUsefulTransparency(rgba)) {
     return Array.from({ length: pixelCount }, (_, index) => rgba[index * 4 + 3] >= 64);
@@ -57,6 +57,13 @@ export function buildWordmarkPixelMask(rgba: Buffer, width: number, height: numb
     const x = index % width, y = Math.floor(index / width);
     const expected = background.at(x, y);
     const offset = index * 4;
+    if (suppressShadows) {
+      // Shadows darken all channels together. Retain coloured strokes,
+      // highlights and high-contrast dark ink on the lighter part of the ramp.
+      const dr = rgba[offset] - expected[0], dg = rgba[offset+1] - expected[1], db = rgba[offset+2] - expected[2];
+      const brightness = (dr + dg + db) / 3;
+      return Math.max(dr,dg,db) - Math.min(dr,dg,db) > 26 || brightness > 42 || brightness < -85;
+    }
     return Math.hypot(
       rgba[offset] - expected[0],
       rgba[offset + 1] - expected[1],

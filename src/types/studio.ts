@@ -82,7 +82,7 @@ export type SettingsStatus = {
   depthModelAvailable: boolean;
 };
 
-export const RELIEF_ENGINE_VERSION = "open-logos-v17";
+export const RELIEF_ENGINE_VERSION = "graphics-v18";
 
 export const optimalResolution: Record<QualityProfile, number> = {
   fast: 192,
@@ -94,7 +94,7 @@ export const optimalResolution: Record<QualityProfile, number> = {
 
 export const modeTooltips: Record<ProcessingMode, string> = {
   coaster: "Erzeugt einen runden oder rechteckigen Untersetzer mit ebener Motivseite und bis zu 0,6 mm Motivtiefe. Rechteckige Untersetzer erhalten Ecken mit 2 mm Radius. Bei beiden Formen werden die oberen und unteren umlaufenden Kanten mit bis zu 0,4 mm Radius gerundet. Die großen Auflageflächen bleiben eben; der schmale Rand hat die Hintergrundfarbe.\nIm Druckexport liegt die Motivseite unten auf dem Druckbett: standardmäßig drei Motivschichten bei 0,2 mm, danach nur Hintergrundfarbe. Die Vorschau zeigt die fertige Motivseite.",
-  auto: "Analysiert das Bild und verwendet automatisch die hochwertigste passende Methode.\nBeispiel: Ein Wappen nutzt saubere Flächen, ein Foto die lokale KI-Tiefenschätzung.",
+  auto: "Erhält die Innenflächen von Wappen und lässt Zwischenräume in offenen Logos frei. Freigestellte SVG-Schrift nutzt die vorhandenen Pfade.",
   vector: "Bewahrt geschlossene Innenflächen und ordnet Motivbereichen feste Höhen zu.\nBeispiel: Weiße Felder und Rollen innerhalb eines Wappens bleiben erhalten.",
   wordmark: "Für Logo-Schrift nutzt die App SVG-Pfade. PNG/JPG werden lokal nach SVG vektorisiert, echte SVG-Dateien liefern aber deutlich sauberere Schrift und Konturen.\nBeispiel: Die Innenräume von a, e, d, o und ö bleiben bei echten Pfaden am zuverlässigsten offen.",
   depth: "Schätzt mit Depth Anything V2 die räumliche Tiefe eines Fotos.\nBeispiel: Eine Person wird vom Hintergrund räumlich getrennt.",

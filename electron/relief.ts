@@ -252,25 +252,35 @@ export async function createRelief(
   const hasLogoBackgroundGradient = !hasTransparency && cornerColorSpan >= 55;
   const rawSubjectCoverage = rawSubjectPixels.reduce((sum, occupied) => sum + Number(occupied), 0)
     / Math.max(1, rawSubjectPixels.length);
+  // The combined graphics control requests emblem quality for solid designs
+  // and preserves open strokes for sparse designs. Respect the plate switch.
+  const graphic = options.pipelineKind === "emblem" && options.processingMode === "auto";
   const useWordmarkMask = pipeline.mask === "wordmark"
     || (options.processingMode === "auto" && options.profile === "logo"
-      && (rawSubjectCoverage < 0.42 || hasLogoBackgroundGradient));
+      && (rawSubjectCoverage < 0.42 || hasLogoBackgroundGradient || (graphic && options.includeBackground)));
   if (options.processingMode === "auto" && useWordmarkMask) {
-    options.includeBackground ||= hasLogoBackgroundGradient;
+    if (!graphic) options.includeBackground ||= hasLogoBackgroundGradient;
     options.minimumFeatureMm = Math.max(options.minimumFeatureMm, options.nozzleMm * 2);
   }
-  const isolatedLogo = useWordmarkMask && options.pipelineKind === "auto"
+  const isolatedLogo = useWordmarkMask && (graphic || options.pipelineKind === "auto")
     && options.processingMode === "auto" && options.outputMode === "relief"
     && options.shape === "source" && !options.includeBackground;
+  const darkGradient = graphic && hasLogoBackgroundGradient
+    && cornerIndices.every(i => {
+      const [r,g,b] = rgba.subarray(i*4, i*4+3);
+      return Math.max(r,g,b) - Math.min(r,g,b) < 40;
+    }) && cornerIndices.reduce((sum,i) => sum + rgba[i*4+1],0) / 4 < 128;
   const detectedWordmarkPixels = useWordmarkMask
-    ? options.includeBackground
+    ? options.includeBackground && (!graphic || (hasLogoBackgroundGradient && !darkGradient))
       ? buildWordmarkForegroundPixelMask(rgba, gridWidth, gridHeight)
-      : buildWordmarkPixelMask(rgba, gridWidth, gridHeight)
+      : buildWordmarkPixelMask(rgba, gridWidth, gridHeight, darkGradient)
     : undefined;
   const minimumFeatureRadius = options.minimumFeatureMm > 0
     ? Math.max(0, Math.ceil((options.minimumFeatureMm / (options.widthMm / gridWidth) - 1) / 2))
     : 0;
-  const wordmarkPixels = detectedWordmarkPixels && minimumFeatureRadius > 0
+  const wordmarkPixels = detectedWordmarkPixels && darkGradient
+    ? cleanSubjectPixelMask(detectedWordmarkPixels, gridWidth, gridHeight)
+    : detectedWordmarkPixels && minimumFeatureRadius > 0
     ? expandPixelMaskPreservingHoles(detectedWordmarkPixels, gridWidth, gridHeight, minimumFeatureRadius)
     : detectedWordmarkPixels;
   // Bei Wortmarken und filigranen Logos würde die normale Maskenbereinigung
@@ -461,7 +471,7 @@ export async function createRelief(
   // Reliefstufen nun aus echten Vektorkonturen auf. Vorschau, STL und 3MF
   // verwenden exakt dieses eine Mesh; AMS weist ihm anschließend nur Farben
   // zu und verändert die Geometrie nicht mehr.
-  const emblemCellHeights = pipeline.kind === "emblem" && options.pipelineKind === "emblem" && !steppedCellHeights
+  const emblemCellHeights = !isolatedLogo && pipeline.kind === "emblem" && options.pipelineKind === "emblem" && !steppedCellHeights
     ? buildVectorCellHeights(heights, cellMask, gridWidth)
     : undefined;
   // Trace the continuous half-opacity contour. A binary threshold before

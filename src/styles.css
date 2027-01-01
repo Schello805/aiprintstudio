@@ -701,6 +701,8 @@ footer { padding:17px 36px; border-top:1px solid #1c2028; display:flex; justify-
 .source-file-info span { flex-shrink:0; color:#8b9aaa; font-size:10px; }
 .settings-section .conversion-options { margin:0; padding:0; border:0; border-radius:0; background:none; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
 .settings-section .mode-grid.primary-modes { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+.settings-section .primary-modes > :first-child { grid-column:1/-1; }
+.settings-section .option-group > .background-toggle { width:100%; margin-top:8px; }
 .settings-section .mode-option { min-height:66px; padding:10px; align-items:flex-start; }
 .settings-section .mode-option strong { font-size:12px; line-height:1.4; }
 .settings-section .mode-option span { font-size:10px; line-height:1.4; }

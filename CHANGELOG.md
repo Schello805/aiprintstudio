@@ -754,3 +754,7 @@ orientiert sich an Keep a Changelog; Versionen folgen Semantic Versioning.
 ## 0.31.71
 
 - Die Automatik erhält Zwischenräume in freigestellten Logos. Vorschau und Export verwenden dieselben geglätteten Konturen.
+
+## 0.31.72
+
+- Bild zu 3D bietet Logo & Grafik, Foto & 3D-Tiefe und Untersetzer. Der Hintergrund lässt sich bei Grafiken als Grundplatte mitdrucken.

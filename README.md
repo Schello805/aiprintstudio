@@ -9,7 +9,7 @@ CAD-Pläne und Mesh-Dateien bleiben standardmäßig auf dem eigenen Mac.
 
 [![Quality](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml/badge.svg)](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml)
 
-> Aktueller Quellcode-Stand: Version 0.31.71. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
+> Aktueller Quellcode-Stand: Version 0.31.72. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
 > AMS-3MF-Dateien sowie einfache, per OpenAI geplante und lokal konstruierte
 > Prompt-zu-3D-Modelle sind testbar. Die vollständige Rundum-Rekonstruktion aus
 > einem einzelnen Bild bleibt eine spätere Ausbaustufe.
@@ -189,8 +189,7 @@ Nutzung des eigenen OpenAI-Kontos.
 ## Bild zu 3D ausprobieren
 
 1. Im Studio **Bild zu 3D** auswählen und ein PNG-, JPG-, WEBP- oder SVG-Bild öffnen.
-2. **Auf gut Glück** verwenden oder gezielt **Logo & Wappen** beziehungsweise
-   **Foto & 3D-Tiefe** wählen.
+2. **Logo & Grafik** verwenden oder **Foto & 3D-Tiefe** oder **Untersetzer** wählen.
 3. Für Mehrfarbdruck **AMS-Farbdruck** aktivieren und Filamentfarben festlegen.
 4. **Relief erstellen** anklicken.
 5. Unter der Vorschau **STL speichern** oder **3MF speichern** wählen und im
@@ -220,12 +219,10 @@ massiven Körper: Boden und Hintergrund bilden die Grundplatte; erkannte Schrift
 und Signet stehen um die eingestellte Reliefhöhe darüber. Vorschau, STL und 3MF
 verwenden dieselbe Volumengeometrie.
 
-Im Modus **Auf gut Glück** erkennt die App Logos mit deutlichem
-Hintergrundverlauf selbstständig. Sie übernimmt dann die geschlossene
-Grundplatte, verstärkt feine Details für die 0,4-mm-Düse und begrenzt die
-Rasterauflösung so, dass der Slicer nicht durch ein unnötig großes Mesh belastet
-wird. Für Sonderfälle bleiben **Wappen & Emblem** und **Logo mit Text** manuell
-wählbar.
+**Logo & Grafik** ist die Standardauswahl. Die App unterscheidet offene Logos
+und kompakte Wappen anhand der belegten Bildfläche. Freistehende Motive können
+aus mehreren Teilen bestehen. **Hintergrund beibehalten** verbindet sie
+durch eine rechteckige Grundplatte.
 
 Die App wählt Qualitätsprofil und Auflösung passend zum Motiv. Die
 Höhenpipeline kombiniert Normalisierung, kantenerhaltende Glättung,
