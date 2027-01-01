@@ -973,6 +973,27 @@ describe("relief mesh", () => {
     expect(coverage).toBeLessThan(0.24);
   });
 
+  it("keeps gaps between separate strokes in automatic JPEG logos", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "auto-open-logo-"));
+    try {
+      const file = join(directory, "bars.jpg");
+      await sharp(Buffer.from(`<svg width="200" height="200" xmlns="http://www.w3.org/2000/svg">
+        <rect width="200" height="200" fill="white"/>
+        <path fill="#276895" d="M20 40h20v120H20z M90 60h20v100H90z M160 30h20v130h-20z"/>
+      </svg>`)).jpeg().toFile(file);
+      const result = await createRelief(file, directory, {
+        widthMm: 100, baseMm: 1.6, reliefMm: 2.4, resolution: 128, invert: false,
+        profile: "logo", smoothing: 2, detail: 1, processingMode: "auto",
+        includeBackground: false, nozzleMm: 0.4, minimumFeatureMm: 0,
+        sourceColors: [], colors: [], sideColorIndex: 0
+      });
+      expect(result.geometryValidation.stats.connectedComponents).toBe(3);
+      expect(result.printability.estimatedVolumeCm3).toBeLessThan(6);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("automatically treats a gradient logo as one printable background relief", async () => {
     const directory = await mkdtemp(join(tmpdir(), "ai-print-auto-gradient-logo-test-"));
     try {

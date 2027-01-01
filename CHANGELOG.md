@@ -750,3 +750,7 @@ orientiert sich an Keep a Changelog; Versionen folgen Semantic Versioning.
 
 - Textplatten mit drei gleich breiten Formschaltflächen, geglätteten Schriftkonturen und kontrastreicher Vorschau.
 - Schrift wird in ovale Platten eingepasst. Neue Schilder übernehmen keine Lithophan-Einstellungen.
+
+## 0.31.71
+
+- Die Automatik erhält Zwischenräume in freigestellten Logos. Vorschau und Export verwenden dieselben geglätteten Konturen.

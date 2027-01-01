@@ -259,6 +259,9 @@ export async function createRelief(
     options.includeBackground ||= hasLogoBackgroundGradient;
     options.minimumFeatureMm = Math.max(options.minimumFeatureMm, options.nozzleMm * 2);
   }
+  const isolatedLogo = useWordmarkMask && options.pipelineKind === "auto"
+    && options.processingMode === "auto" && options.outputMode === "relief"
+    && options.shape === "source" && !options.includeBackground;
   const detectedWordmarkPixels = useWordmarkMask
     ? options.includeBackground
       ? buildWordmarkForegroundPixelMask(rgba, gridWidth, gridHeight)
@@ -283,7 +286,7 @@ export async function createRelief(
       : hasTransparency || preserveThinVectorStrokes
         ? rawSubjectPixels
         : cleanSubjectPixelMask(rawSubjectPixels, gridWidth, gridHeight);
-  if (pipeline.solidOuterSilhouette) {
+  if (pipeline.solidOuterSilhouette && !isolatedLogo) {
     // Ein explizit ausgewähltes Wappen besitzt einen geschlossenen Tragkörper.
     // Dessen Außenwand darf nicht jede Antialias- oder Farbschwankung des
     // Quellbilds nachzeichnen. Pro Bildzeile wird deshalb nur die äußere
@@ -449,7 +452,7 @@ export async function createRelief(
     : steppedLogo
       ? flattenSteppedOuterRim(buildBinaryCellHeights(heights, gridWidth, gridHeight), cellMask, gridWidth, gridHeight)
       : undefined;
-  const emblemBoundary = pipeline.kind === "emblem"
+  const emblemBoundary = pipeline.kind === "emblem" && !isolatedLogo
     ? buildSmoothedBoundaryPositions(gridWidth, gridHeight, options.widthMm, heightMm, cellMask, 64)
     : undefined;
   // Wappen wurden bisher trotz geglätteter Randpunkte weiterhin als dichtes
@@ -466,7 +469,11 @@ export async function createRelief(
   const textAlpha = isText && hasTransparency ? await sharp(rgba, {
     raw: {width:gridWidth,height:gridHeight,channels:4}
   }).extractChannel(3).blur(0.85).raw().toBuffer() : undefined;
-  let planarMesh = emblemCellHeights
+  // An open logo can contain multiple separate strokes on the same scanline.
+  let planarMesh = isolatedLogo
+    ? await buildLayeredCellVectorRelief(gridWidth, gridHeight, options.widthMm, heightMm,
+        cellMask.map(active => active ? options.reliefMm : 0), cellMask, 4, false)
+    : emblemCellHeights
     ? await buildLayeredCellVectorRelief(gridWidth, gridHeight, options.widthMm, heightMm, emblemCellHeights, cellMask, 8, true)
     : pipeline.kind === "text" && options.pipelineKind === "text" && !steppedCellHeights
       ? await buildLayeredVectorRelief(
@@ -547,7 +554,7 @@ export async function createRelief(
     detail: colorAssignments ? "AMS-Flächen und einfarbiger Tragkörper werden erzeugt …" : "Das vollständige 3D-Mesh wird vorbereitet …",
     progress: 70
   });
-  const useCanonicalVectorPreview =
+  const useCanonicalVectorPreview = isolatedLogo ||
     (pipeline.kind === "emblem" && options.pipelineKind === "emblem") ||
     (pipeline.kind === "text" && options.pipelineKind === "text");
   const emblemPreviewMaterials = useCanonicalVectorPreview
@@ -626,7 +633,7 @@ export async function createRelief(
   // Raster-Arbeitsmesh; eine Analyse des Rasters würde deshalb weiterhin
   // irreführend mehr als eine Million Dreiecke melden.
   const printability = analysePrintability(exportMesh, heights, options, cellMask, gridWidth);
-  if (options.outputMode==="lithophane" || isText) printability.estimatedVolumeCm3=estimateMeshVolume(exportMesh)/1000;
+  if (options.outputMode==="lithophane" || isText || isolatedLogo) printability.estimatedVolumeCm3=estimateMeshVolume(exportMesh)/1000;
   const layerHeightMm = options.layerHeightMm ?? 0.2;
   const facts = printFacts(exportMesh, canonicalTriangleMaterials, options.colors.length, options.sideColorIndex, undefined, layerHeightMm);
   const maximumHeight = facts.height;

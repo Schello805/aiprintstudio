@@ -82,7 +82,7 @@ export type SettingsStatus = {
   depthModelAvailable: boolean;
 };
 
-export const RELIEF_ENGINE_VERSION = "text-contours-v16";
+export const RELIEF_ENGINE_VERSION = "open-logos-v17";
 
 export const optimalResolution: Record<QualityProfile, number> = {
   fast: 192,
