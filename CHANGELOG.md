@@ -770,3 +770,7 @@ orientiert sich an Keep a Changelog; Versionen folgen Semantic Versioning.
 ## 0.31.75
 
 - Der Abbruch stoppt den API-Abruf und die lokale CAD-Berechnung. Auch bei Folgeänderungen bleibt die vorherige Vorschau erhalten. Abgebrochene Bildaufträge starten keine weiteren Optimierungsschritte.
+
+## 0.31.76
+
+- Für Tierfiguren stehen abgerundete, verjüngte Gliedmaßen und Ohren mit Innenmulde bereit. Die Anweisungen zur KI-Erstellung berücksichtigen Blickrichtung und Körperhaltung.

@@ -93,4 +93,18 @@ describe("OpenAI CAD generator", () => {
     expect(model.dimensions).toEqual([40,10,20]);
     expect(model.components).toBe(2);
   });
+  it("joins recessed ears and a tapered neck to the head", async () => {
+    const model = await buildCadModel(validateCadPlan({
+      title:"Katze",widthMm:40,depthMm:30,heightMm:55,
+      primitives:[
+        {type:"limb",name:"Hals",position:[0,0,0],size:[21,20,28]},
+        {type:"ellipsoid",name:"Kopf",position:[0,0,15],size:[36,30,30]},
+        {type:"ear",name:"Links",position:[-10,0,33],size:[15,9,21],rotation:[0,-12,0]},
+        {type:"ear",name:"Rechts",position:[10,0,33],size:[15,9,21],rotation:[0,12,0]}
+      ]
+    }));
+    expect(model.components).toBe(1);
+    expect(model.dimensions[2]).toBeGreaterThan(52);
+    expect(buildCadPlanningRequest("Eine Katze")).toContain("Use ear");
+  });
 });

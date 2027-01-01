@@ -2,7 +2,7 @@ import { getManifold, extractSolidMesh } from "./solid-mesh.js";
 import { encodeBinaryStl } from "./relief-export.js";
 import { validateMeshGeometry } from "./mesh-quality.js";
 
-export const cadTypes = ["box", "cylinder", "roof", "leaf", "ellipsoid", "cone", "cutBox", "cutCylinder"] as const;
+export const cadTypes = ["box", "cylinder", "roof", "leaf", "ellipsoid", "cone", "ear", "limb", "cutBox", "cutCylinder"] as const;
 
 export type CadPrimitive = {
   type: typeof cadTypes[number];
@@ -61,7 +61,7 @@ export function buildCadPlanningRequest(instruction: string, existingPlan?: CadP
   }
   const rules = `Design a coherent, recognizable single-piece FDM model. Follow the user's dimensions, exact counts, style and exclusions. Work in millimeters. Before returning the plan, check the silhouette from front and side, symmetry, clearances, all contact points and actual bounds. Use the user's language for names.
 Coordinates: +X right, +Y toward the back, +Z up. Front is y=0. Place the base on z=0. For every shape except leaf, position is the CENTER OF THE BOTTOM FACE before rotation. size = [full width X, full depth Y, full height Z]. For an unrotated box at [40,30,3] of size [70,50,36], the front wall is at y=5 and the top at z=39. Attach a front panel at y=5 with depth 2 so it intersects the wall. Start a roof at z=38.5. Rotate around position by right-handed degrees about fixed X, then Y, then Z. Use [0,0,0] by default.
-box is rectangular. roof is a gable with ridge parallel to Y. cylinder and cone stand along Z with elliptical footprints. ellipsoid spans z=0 to height locally. Use overlapping ellipsoids for organic forms and tapered cones for tips. For leaf primitives position is the stem attachment and size is [length,width,thickness], arching along local +X. NEVER approximate requested curved or detailed leaves with boxes.
+box is rectangular. roof is a gable with ridge parallel to Y. cylinder and cone stand along Z with elliptical footprints. ellipsoid spans z=0 to height locally. For animals, prioritize anatomy and gesture. Use limb for arms, legs and tail segments instead of chains of balls. It extends along local +Z from a broad rounded base to a narrower rounded end. Its size is [maximum width,maximum depth,total length]. Overlap joints by at least a third of their diameter and align their axes. Sink paw and cheek volumes well into supporting parts. Use ear for pointed feline ears, never cones. Its rounded triangular shell faces -Y, includes a recessed inner ear and rises along +Z. Use depth at least 5 mm. Embed its bottom third into the skull and tilt tips slightly outwards. For cats use a short muzzle, shallow inset eyes, a continuous neck and haunches, asymmetric forepaws and a gaze directed at the subject. Preserve the requested pose. For leaf primitives position is the stem attachment and size is [length,width,thickness], arching along local +X. NEVER approximate requested curved or detailed leaves with boxes.
 All positive parts are fused, then cutBox and cutCylinder subtract from the WHOLE model. Use cuts for actual bores, slots and recessed windows. Extend through-cuts 0.5 mm past both faces. For a shallow front recess in a facade at y=0, use depth 3 and center y=0.5. Keep walls at least 1.2 mm. Overlap adjoining solids by 0.4–1 mm, avoid floating or tangent parts. No extra pedestal unless requested.
 Choose proportions before detailing. Use a few large masses and well-spaced secondary details, with visible depth and consistent margins. Only when designing a house, consider a roof slightly wider than the walls, inset openings with lintels and a clear entrance where appropriate. Avoid arbitrary decorative clutter. Keep the plan within 80 operations and 300 mm per axis.`;
   if (!existingPlan) return `Create a printable constructive CAD plan for this request: ${normalized}
@@ -89,6 +89,25 @@ export async function buildCadModel(plan: CadPlan) {
       case "roof":
         return keep(Manifold.hull([-d/2,d/2].flatMap(y =>
           [[-w/2,y,0],[w/2,y,0],[0,y,h]] as Vec3[])));
+      case "limb":
+      case "ear": {
+        // Work in unit coordinates so the rounded ends stay inside the
+        // declared dimensions even for very short or narrow parts.
+        const oval = (rx:number, ry:number, rz:number, y:number, z:number) =>
+          keep(keep(keep(Manifold.sphere(1,32)).scale([rx,ry,rz])).translate([0,y,z]));
+        const ear = type === "ear";
+        const base = oval(.5,.5,.24,0,.24);
+        const tip = ear ? oval(.073,.14,.064,.13,.936) : oval(.34,.34,.17,0,.83);
+        let solid = keep(Manifold.hull([base,tip]));
+        if (ear) {
+          const bowl = keep(Manifold.hull([
+            oval(.31,.36,.15,-.34,.38),
+            oval(.046,.16,.045,-.13,.79)
+          ]));
+          solid = keep(solid.subtract(bowl));
+        }
+        return keep(solid.scale([w,d,h]));
+      }
       case "ellipsoid":
         return keep(keep(keep(Manifold.sphere(1,48)).scale([w/2,d/2,h/2])).translate([0,0,h/2]));
       case "leaf": {
