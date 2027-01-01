@@ -14,7 +14,7 @@ import { prepareDepthInput } from "./depth-input.js";
 import type { ReliefProgress, ReliefResult } from "./relief.js";
 import { exportFitsLimits, validateGeneratedExportBuffer } from "./export-validation.js";
 import { renderTextImage } from "./text-image.js";
-import { buildCadPlanningRequest, encodeCadStl, validateCadPlan, type CadPlan } from "./cad.js";
+import { buildCadPlanningRequest, buildCadModel, cadTypes, exampleHouse, validateCadPlan, type CadPlan } from "./cad.js";
 import { checkSystemCompatibility } from "./system-check.js";
 import { decryptApiKey, type EncryptedApiKey } from "./api-key-vault.js";
 import { calculateAiCost, defaultOpenAiModel, estimateTokens, fetchModelIds, getOpenAiModel, listOpenAiModels, type OpenAiModelId } from "./openai-usage.js";
@@ -343,7 +343,7 @@ async function createPrintableCadPlan(
     additionalProperties: false,
     required: ["type", "name", "position", "size", "rotation"],
     properties: {
-      type: { type: "string", enum: ["box", "cylinder", "roof", "leaf"] },
+      type: { type: "string", enum: cadTypes },
       name: { type: "string" },
       position: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" } },
       size: { type: "array", minItems: 3, maxItems: 3, items: { type: "number", minimum: 1.2, maximum: 300 } },
@@ -759,6 +759,15 @@ app.whenReady().then(async () => {
       dataUrl: `data:image/png;base64,${png.toString("base64")}`
     };
   });
+  async function renderCad(plan: CadPlan) {
+    const outputDirectory = join(previewDirectory(), "prompt");
+    await mkdir(outputDirectory, { recursive: true });
+    const stlPath = join(outputDirectory, `ki-${Date.now()}.stl`);
+    const { stl, ...geometry } = await buildCadModel(plan);
+    await writeFile(stlPath, stl);
+    return { stlPath, plan, geometry };
+  }
+  ipcMain.handle("ai3d:example", () => renderCad(exampleHouse()));
   ipcMain.handle("ai3d:models", async () => {
     const key = sessionOpenAiKey;
     if (!key) return [];
@@ -792,10 +801,8 @@ app.whenReady().then(async () => {
         stage = progress.phase;
         if (!event.sender.isDestroyed()) event.sender.send("ai3d:progress", progress);
       });
-      const outputDirectory = join(previewDirectory(), "prompt");
-      await mkdir(outputDirectory, { recursive: true });
-      const stlPath = join(outputDirectory, `ki-${Date.now()}.stl`);
-      await writeFile(stlPath, encodeCadStl(plan));
+      stage = "Geometrie erzeugen";
+      const rendered = await renderCad(plan);
       if (!event.sender.isDestroyed()) {
         event.sender.send("ai3d:progress", {
           phase: "Fertig",
@@ -816,7 +823,7 @@ app.whenReady().then(async () => {
         outputTokens: billing.outputTokens,
         cachedTokens: billing.cachedTokens
       });
-      return { stlPath, plan, billing };
+      return { ...rendered, billing };
     } catch (error) {
       const technicalCause = technicalError(error);
       const logPath = await appendAi3dLog({

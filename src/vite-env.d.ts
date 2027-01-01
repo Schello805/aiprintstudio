@@ -81,16 +81,18 @@ interface Window {
       technicalCause: string;
       logPath: string;
     } | null>;
+    getAi3dExample: () => ReturnType<NonNullable<Window["desktop"]>["createAi3d"]>;
     createAi3d: (prompt: string, existingPlan?: {
       title: string; widthMm: number; depthMm: number; heightMm: number;
-      primitives: Array<{ type: "box" | "cylinder" | "roof" | "leaf"; name: string; position: [number, number, number]; size: [number, number, number]; rotation?: [number, number, number] }>;
+      primitives: Array<{ type: "box" | "cylinder" | "roof" | "leaf" | "cone" | "ellipsoid" | "cutBox" | "cutCylinder"; name: string; position: [number, number, number]; size: [number, number, number]; rotation?: [number, number, number] }>;
     }, model?: string) => Promise<{
       stlPath: string;
+      geometry: {positions: Float32Array; dimensions: number[]; components: number};
       plan: {
         title: string; widthMm: number; depthMm: number; heightMm: number;
-        primitives: Array<{ type: "box" | "cylinder" | "roof" | "leaf"; name: string; position: [number, number, number]; size: [number, number, number]; rotation?: [number, number, number] }>;
+        primitives: Array<{ type: "box" | "cylinder" | "roof" | "leaf" | "cone" | "ellipsoid" | "cutBox" | "cutCylinder"; name: string; position: [number, number, number]; size: [number, number, number]; rotation?: [number, number, number] }>;
       };
-      billing: {
+      billing?: {
         model: string;
         inputTokens: number;
         outputTokens: number;

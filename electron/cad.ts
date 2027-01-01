@@ -1,5 +1,11 @@
+import { getManifold, extractSolidMesh } from "./solid-mesh.js";
+import { encodeBinaryStl } from "./relief-export.js";
+import { validateMeshGeometry } from "./mesh-quality.js";
+
+export const cadTypes = ["box", "cylinder", "roof", "leaf", "ellipsoid", "cone", "cutBox", "cutCylinder"] as const;
+
 export type CadPrimitive = {
-  type: "box" | "cylinder" | "roof" | "leaf";
+  type: typeof cadTypes[number];
   name: string;
   position: [number, number, number];
   size: [number, number, number];
@@ -15,7 +21,7 @@ export type CadPlan = {
 };
 
 type Vec3 = [number, number, number];
-type Triangle = [Vec3, Vec3, Vec3];
+
 
 export function validateCadPlan(value: unknown): CadPlan {
   if (!value || typeof value !== "object") throw new Error("OpenAI hat keinen gültigen CAD-Bauplan geliefert.");
@@ -33,7 +39,7 @@ export function validateCadPlan(value: unknown): CadPlan {
     throw new Error("Der CAD-Bauplan enthält ungültige Gesamtmaße.");
   }
   for (const primitive of plan.primitives) {
-    if (!["box", "cylinder", "roof", "leaf"].includes(primitive.type) || !Array.isArray(primitive.position) || !Array.isArray(primitive.size)) {
+    if (!primitive || !cadTypes.includes(primitive.type) || typeof primitive.name !== "string" || !Array.isArray(primitive.position) || primitive.position.length !== 3 || !Array.isArray(primitive.size) || primitive.size.length !== 3) {
       throw new Error("Der CAD-Bauplan enthält eine unbekannte Form.");
     }
     if (primitive.rotation !== undefined && (!Array.isArray(primitive.rotation) || primitive.rotation.length !== 3)) {
@@ -53,7 +59,11 @@ export function buildCadPlanningRequest(instruction: string, existingPlan?: CadP
   if (normalized.length < 3 || normalized.length > 800) {
     throw new Error("Die Anweisung muss zwischen 3 und 800 Zeichen enthalten.");
   }
-  const rules = `Use additive boxes, vertical cylinders, triangular-prism roofs, and curved leaf solids. Each primitive has rotation [x,y,z] in degrees; use [0,0,0] when no rotation is needed. For leaf, position is the attachment point and size is [length,width,thickness]. Leaf creates a tapered, curved, printable organic blade extending along its local X axis. Use multiple rotated leaf solids for palms, foliage, feathers, petals, curved branches, and decorative organic silhouettes. NEVER approximate requested curved or detailed leaves with boxes. If a follow-up rejects rectangles, replace the affected box primitives with leaf primitives. All coordinates and sizes are millimeters. Put the object on z=0, keep every feature connected or intersecting, use at least 1.2 mm thickness, prefer a stable flat base, and model requested windows/doors as raised frames or panels. Preserve exact requested counts. Keep it under 80 primitives.`;
+  const rules = `Design a coherent, recognizable single-piece FDM model. Follow the user's dimensions, exact counts, style and exclusions. Work in millimeters. Before returning the plan, check the silhouette from front and side, symmetry, clearances, all contact points and actual bounds. Use the user's language for names.
+Coordinates: +X right, +Y toward the back, +Z up. Front is y=0. Place the base on z=0. For every shape except leaf, position is the CENTER OF THE BOTTOM FACE before rotation. size = [full width X, full depth Y, full height Z]. For an unrotated box at [40,30,3] of size [70,50,36], the front wall is at y=5 and the top at z=39. Attach a front panel at y=5 with depth 2 so it intersects the wall. Start a roof at z=38.5. Rotate around position by right-handed degrees about fixed X, then Y, then Z. Use [0,0,0] by default.
+box is rectangular. roof is a gable with ridge parallel to Y. cylinder and cone stand along Z with elliptical footprints. ellipsoid spans z=0 to height locally. Use overlapping ellipsoids for organic forms and tapered cones for tips. For leaf primitives position is the stem attachment and size is [length,width,thickness], arching along local +X. NEVER approximate requested curved or detailed leaves with boxes.
+All positive parts are fused, then cutBox and cutCylinder subtract from the WHOLE model. Use cuts for actual bores, slots and recessed windows. Extend through-cuts 0.5 mm past both faces. For a shallow front recess in a facade at y=0, use depth 3 and center y=0.5. Keep walls at least 1.2 mm. Overlap adjoining solids by 0.4–1 mm, avoid floating or tangent parts. No extra pedestal unless requested.
+Choose proportions before detailing. Use a few large masses and well-spaced secondary details, with visible depth and consistent margins. Only when designing a house, consider a roof slightly wider than the walls, inset openings with lintels and a clear entrance where appropriate. Avoid arbitrary decorative clutter. Keep the plan within 80 operations and 300 mm per axis.`;
   if (!existingPlan) return `Create a printable constructive CAD plan for this request: ${normalized}
 ${rules}`;
   const validated = validateCadPlan(existingPlan);
@@ -64,113 +74,85 @@ ${JSON.stringify(validated)}
 ${rules}`;
 }
 
-export function encodeCadStl(plan: CadPlan): Buffer {
-  const triangles = plan.primitives.flatMap((primitive) => primitiveTriangles(primitive));
-  const buffer = Buffer.alloc(84 + triangles.length * 50);
-  buffer.write(`AI Print Studio CAD: ${plan.title}`.slice(0, 80), 0, "ascii");
-  buffer.writeUInt32LE(triangles.length, 80);
-  let offset = 84;
-  for (const [a, b, c] of triangles) {
-    const normal = normalOf(a, b, c);
-    for (const value of [...normal, ...a, ...b, ...c]) {
-      buffer.writeFloatLE(value, offset); offset += 4;
+export async function buildCadModel(plan: CadPlan) {
+  validateCadPlan(plan);
+  const { Manifold } = await getManifold();
+  const resources: InstanceType<typeof Manifold>[] = [];
+  function keep(solid: InstanceType<typeof Manifold>) {
+    resources.push(solid);
+    return solid;
+  }
+  function shape({type, size: [w,d,h]}: CadPrimitive) {
+    switch (type) {
+      case "box": case "cutBox":
+        return keep(keep(Manifold.cube([w,d,h])).translate([-w/2,-d/2,0]));
+      case "roof":
+        return keep(Manifold.hull([-d/2,d/2].flatMap(y =>
+          [[-w/2,y,0],[w/2,y,0],[0,y,h]] as Vec3[])));
+      case "ellipsoid":
+        return keep(keep(keep(Manifold.sphere(1,48)).scale([w/2,d/2,h/2])).translate([0,0,h/2]));
+      case "leaf": {
+        const sections = Array.from({length:19}, (_,i) => {
+          const t=i/18, arch=Math.sin(Math.PI*t)*w*0.12-t*t*w*0.08;
+          const radius=Math.max(0.6,d/2*Math.sin(Math.PI*t)**0.72);
+          return [-radius,radius].flatMap(y => [[w*t,y,arch],[w*t,y,arch+h]] as Vec3[]);
+        });
+        return keep(Manifold.union(sections.slice(1).map((section,i) =>
+          keep(Manifold.hull([...sections[i],...section])))));
+      }
+      default:
+        return keep(keep(Manifold.cylinder(h,1,type==="cone" ? 0 : 1,64)).scale([w/2,d/2,1]));
     }
-    buffer.writeUInt16LE(0, offset); offset += 2;
   }
-  return buffer;
-}
-
-function primitiveTriangles(primitive: CadPrimitive): Triangle[] {
-  if (primitive.type === "cylinder") return cylinderTriangles(primitive);
-  if (primitive.type === "roof") return roofTriangles(primitive);
-  if (primitive.type === "leaf") return leafTriangles(primitive);
-  return boxTriangles(primitive);
-}
-
-function leafTriangles({ position, size: [length, width, thickness], rotation = [0, 0, 0] }: CadPrimitive): Triangle[] {
-  const segments = 18;
-  const lower: Array<[Vec3, Vec3]> = [];
-  const upper: Array<[Vec3, Vec3]> = [];
-  const transform = (point: Vec3): Vec3 => {
-    const radians = rotation.map((angle) => angle * Math.PI / 180);
-    let [x, y, z] = point;
-    [y, z] = [y * Math.cos(radians[0]) - z * Math.sin(radians[0]), y * Math.sin(radians[0]) + z * Math.cos(radians[0])];
-    [x, z] = [x * Math.cos(radians[1]) + z * Math.sin(radians[1]), -x * Math.sin(radians[1]) + z * Math.cos(radians[1])];
-    [x, y] = [x * Math.cos(radians[2]) - y * Math.sin(radians[2]), x * Math.sin(radians[2]) + y * Math.cos(radians[2])];
-    return [x + position[0], y + position[1], z + position[2]];
-  };
-  for (let index = 0; index <= segments; index += 1) {
-    const t = index / segments;
-    const taper = Math.pow(Math.sin(Math.PI * t), 0.72);
-    const halfWidth = Math.max(thickness * 0.35, width * 0.5 * taper);
-    const arch = Math.sin(Math.PI * t) * length * 0.12 - t * t * length * 0.08;
-    lower.push([
-      transform([length * t, -halfWidth, arch]),
-      transform([length * t, halfWidth, arch])
-    ]);
-    upper.push([
-      transform([length * t, -halfWidth, arch + thickness]),
-      transform([length * t, halfWidth, arch + thickness])
-    ]);
+  try {
+    const positive: typeof resources = [], cuts: typeof resources = [];
+    for (const primitive of plan.primitives) {
+      const rotated=keep(shape(primitive).rotate(primitive.rotation ?? [0,0,0]));
+      const solid=keep(rotated.translate(primitive.position));
+      (primitive.type.startsWith("cut") ? cuts : positive).push(solid);
+    }
+    if (!positive.length) throw new Error("Der Bauplan enthält nur Aussparungen.");
+    const body=keep(Manifold.union(positive));
+    const model=cuts.length ? keep(body.subtract(keep(Manifold.union(cuts)))) : body;
+    if (model.isEmpty()) throw new Error("Die Aussparungen entfernen das gesamte Modell.");
+    const {min,max}=model.boundingBox();
+    const dimensions=max.map((v,i)=>v-min[i]);
+    if (dimensions.some(n=>!Number.isFinite(n) || n>300.001)) throw new Error("Das fertige Modell überschreitet 300 mm.");
+    const mesh=extractSolidMesh(keep(model.translate([-min[0],-min[1],-min[2]])).getMesh());
+    const report=validateMeshGeometry(mesh);
+    if (!report.valid) throw new Error("CAD-Geometrie fehlerhaft. " + report.errors.join(" "));
+    return {
+      stl: encodeBinaryStl(mesh, "AI Print Studio CAD"),
+      dimensions: dimensions.map(n=>Math.round(n*100)/100),
+      components: report.stats.connectedComponents,
+      positions: new Float32Array(mesh.triangles.flatMap(face=>face.flatMap(i=>mesh.vertices[i])))
+    };
+  } finally {
+    for (const resource of resources.reverse()) resource.delete();
   }
-  const triangles: Triangle[] = [];
-  for (let index = 0; index < segments; index += 1) {
-    const [bl0, br0] = lower[index], [bl1, br1] = lower[index + 1];
-    const [tl0, tr0] = upper[index], [tl1, tr1] = upper[index + 1];
-    triangles.push(
-      [tl0, tr0, tr1], [tl0, tr1, tl1],
-      [bl0, br1, br0], [bl0, bl1, br1],
-      [bl0, tl1, bl1], [bl0, tl0, tl1],
-      [br0, br1, tr1], [br0, tr1, tr0]
-    );
+}
+
+export function exampleHouse(): CadPlan {
+  const primitives: CadPrimitive[] = [];
+  const add = (type: CadPrimitive["type"], name: string, position: Vec3, size: Vec3, rotation: Vec3 = [0,0,0]) =>
+    primitives.push({type,name,position,size,rotation});
+  add("box","Sockel",[40,31,0],[76,56,4]);
+  add("box","Wände",[40,31,3],[74,54,38]);
+  add("box","Traufe",[40,31,39],[80,58,2]);
+  add("roof","Satteldach",[40,31,40],[80,58,25]);
+  add("cylinder","First",[40,60,63.5],[3,3,58],[90,0,0]);
+  add("box","Kamin",[59,43,48],[8,8,14]);
+  add("box","Kaminhut",[59,43,60],[10,10,3]);
+  add("cutBox","Kaminöffnung",[59,43,57],[5,5,8]);
+  for(const x of [18,62])for(const side of [1,-1]){
+   const y=31-27*side;
+   add("box","Rahmen",[x,y,14],[16,2,18]);
+   add("box","Fensterbank",[x,y,12],[18,4,2.4]);
+   for(const dx of [-3.45,3.45])for(const z of [16,23.5])add("cutBox","Scheibe",[x+dx,y,z],[5.5,5,6.1]);
   }
-  const [bottomLeft, bottomRight] = lower[0], [topLeft, topRight] = upper[0];
-  const [endBottomLeft, endBottomRight] = lower[segments], [endTopLeft, endTopRight] = upper[segments];
-  triangles.push(
-    [bottomLeft, bottomRight, topRight], [bottomLeft, topRight, topLeft],
-    [endBottomLeft, endTopRight, endBottomRight], [endBottomLeft, endTopLeft, endTopRight]
-  );
-  return triangles;
-}
-
-function boxTriangles({ position: [x, y, z], size: [w, d, h] }: CadPrimitive): Triangle[] {
-  const v: Vec3[] = [
-    [x, y, z], [x + w, y, z], [x + w, y + d, z], [x, y + d, z],
-    [x, y, z + h], [x + w, y, z + h], [x + w, y + d, z + h], [x, y + d, z + h]
-  ];
-  return faces(v, [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]]);
-}
-
-function roofTriangles({ position: [x, y, z], size: [w, d, h] }: CadPrimitive): Triangle[] {
-  const v: Vec3[] = [
-    [x, y, z], [x + w, y, z], [x + w / 2, y, z + h],
-    [x, y + d, z], [x + w, y + d, z], [x + w / 2, y + d, z + h]
-  ];
-  return faces(v, [[0, 2, 1], [3, 4, 5], [0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4], [2, 0, 3], [2, 3, 5]]);
-}
-
-function cylinderTriangles({ position: [x, y, z], size: [diameter, , height] }: CadPrimitive): Triangle[] {
-  const segments = 48, radius = diameter / 2;
-  const bottom: Vec3 = [x, y, z], top: Vec3 = [x, y, z + height];
-  const triangles: Triangle[] = [];
-  for (let index = 0; index < segments; index += 1) {
-    const a = index / segments * Math.PI * 2, b = (index + 1) / segments * Math.PI * 2;
-    const p1: Vec3 = [x + Math.cos(a) * radius, y + Math.sin(a) * radius, z];
-    const p2: Vec3 = [x + Math.cos(b) * radius, y + Math.sin(b) * radius, z];
-    const p3: Vec3 = [p1[0], p1[1], z + height], p4: Vec3 = [p2[0], p2[1], z + height];
-    triangles.push([bottom, p2, p1], [top, p3, p4], [p1, p2, p4], [p1, p4, p3]);
-  }
-  return triangles;
-}
-
-function faces(vertices: Vec3[], indices: number[][]): Triangle[] {
-  return indices.map(([a, b, c]) => [vertices[a], vertices[b], vertices[c]]);
-}
-
-function normalOf(a: Vec3, b: Vec3, c: Vec3): Vec3 {
-  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-  const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-  const length = Math.hypot(nx, ny, nz) || 1;
-  return [nx / length, ny / length, nz / length];
+  add("box","Türrahmen",[40,4,3],[16,3,28]);
+  add("cutBox","Tür",[40,4,4],[12,5,25]);
+  add("box","Stufe",[40,3,0],[18,6,4]);
+  for(let i=0;i<3;i++) add("cutBox","Giebelöffnung",[40,2,46+i*3],[16-4*i,5,1.5]);
+  return {title:"Beispielhaus · Satteldach und vier Fenster",widthMm:80,depthMm:60,heightMm:65,primitives};
 }

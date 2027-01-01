@@ -9,7 +9,7 @@ CAD-Pläne und Mesh-Dateien bleiben standardmäßig auf dem eigenen Mac.
 
 [![Quality](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml/badge.svg)](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml)
 
-> Aktueller Quellcode-Stand: Version 0.31.73. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
+> Aktueller Quellcode-Stand: Version 0.31.74. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
 > AMS-3MF-Dateien sowie einfache, per OpenAI geplante und lokal konstruierte
 > Prompt-zu-3D-Modelle sind testbar. Die vollständige Rundum-Rekonstruktion aus
 > einem einzelnen Bild bleibt eine spätere Ausbaustufe.
@@ -152,10 +152,10 @@ Höhenkarte verglichen werden.
 ### Prompt zu 3D
 
 OpenAI wandelt eine Beschreibung in einen streng validierten, strukturierten
-CAD-Bauplan aus druckbaren Körpern um. Neben Quadern, Zylindern und Dächern
+CAD-Bauplan aus druckbaren Körpern um. Neben Quadern, Zylindern, Kegeln, Ellipsoiden und Dächern
 stehen geschwungene, verjüngte Blattkörper für Palmen, Blätter, Federn,
-Blüten und dekorative Silhouetten bereit. Die eigentliche Geometrie und die
-Binär-STL erzeugt AI Print Studio lokal. Dieser Workflow eignet sich für einfache
+Blüten und dekorative Silhouetten bereit. Die App vereint die Körper lokal und zieht
+Bohrungen und quaderförmige Aussparungen ab. Die Vorschau zeigt das STL-Netz. Dieser Workflow eignet sich für einfache
 konstruktive und stilisierte organische Objekte, nicht für fotorealistische
 Meshes auf dem Niveau spezialisierter Text-zu-3D-Dienste. Meshy wird nicht verwendet.
 

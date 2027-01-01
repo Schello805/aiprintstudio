@@ -8,14 +8,12 @@ import {
   type Ai3dDiagnostic,
   type Ai3dModel,
   type Ai3dResult,
-  type CadPlan,
-  type CadPrimitive,
   type SettingsStatus
 } from "../types/studio";
 import { SaveExportButton } from "./CommonControls";
 
 export function Ai3dDialog({ close }: { close: () => void }) {
-  const [prompt, setPrompt] = useState("Ein kleines Haus mit vier Fenstern, einem Stockwerk und einem Spitzdach");
+  const [prompt, setPrompt] = useState("Einstöckiges Haus, 80 × 60 × 65 mm, mit überstehendem Satteldach und Schornstein. Mittige Eingangstür mit Stufe, je zwei gleich große eingelassene Fenster vorne und hinten mit Fensterbänken.");
   const [followUp, setFollowUp] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -109,6 +107,18 @@ export function Ai3dDialog({ close }: { close: () => void }) {
       setError(nextDiagnostic?.message ?? (nextError instanceof Error ? nextError.message : "Das KI-Modell konnte nicht erstellt werden."));
     } finally { setBusy(false); }
   }
+  async function loadExample() {
+    if (!window.desktop) return;
+    setError(null);
+    setDiagnostic(null);
+    setBusy(true);
+    try {
+      setResult(await window.desktop.getAi3dExample());
+      setPreviousResults([]);
+    } catch {
+      setError("Das lokale Beispiel konnte nicht erstellt werden.");
+    } finally { setBusy(false); }
+  }
   function undoRevision() {
     setPreviousResults((current) => {
       const previous = current.at(-1);
@@ -182,9 +192,11 @@ export function Ai3dDialog({ close }: { close: () => void }) {
           <textarea id="ai3d-prompt" rows={5} maxLength={800} value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={busy} />
         </>}
         {result && <div className="ai3d-workspace">
-          <CadPlanPreview plan={result.plan} />
+          {!result.billing && <div className="notice">Lokales Beispiel · Änderungen per KI können API-Kosten verursachen.</div>}
+          <CadPlanPreview geometry={result.geometry} />
+          {result.geometry.components > 1 && <div className="notice">Das Modell enthält {result.geometry.components} getrennte Oberflächen. Prüfe vor dem Druck, ob Teile frei schweben.</div>}
           <div className="ai3d-result-summary">
-            <div><strong>{result.plan.title}</strong><small>{result.plan.primitives.length} Bauteile · {result.plan.widthMm} × {result.plan.depthMm} × {result.plan.heightMm} mm</small></div>
+            <div><strong>{result.plan.title}</strong><small>{result.plan.primitives.length} Formelemente · {result.geometry.dimensions.join(" × ")} mm</small></div>
             <div className="ai3d-result-actions">
               {previousResults.length > 0 && <button className="secondary-button" onClick={undoRevision} disabled={busy}>Letzte Änderung zurück</button>}
               <SaveExportButton path={result.stlPath} label="STL speichern" />
@@ -256,6 +268,7 @@ export function Ai3dDialog({ close }: { close: () => void }) {
         </div>}
         <div className="modal-actions">
           <button className="secondary-button" onClick={close} disabled={busy}>{result ? "Schließen" : "Abbrechen"}</button>
+          {!result && <button className="secondary-button" disabled={busy} onClick={() => void loadExample()}>Beispielhaus lokal öffnen</button>}
           {!result && <button className="primary-button" disabled={busy || loadingModels || !selectedModelDetails || apiStatus?.openAiConfigured !== true || prompt.trim().length < 10} onClick={() => void submit(prompt)}>{busy ? "OpenAI konstruiert …" : "3D-Modell erstellen"} <ChevronRight /></button>}
         </div>
       </section>
@@ -263,109 +276,30 @@ export function Ai3dDialog({ close }: { close: () => void }) {
   );
 }
 
-function CadPlanPreview({ plan }: { plan: CadPlan }) {
-  const span = Math.max(plan.widthMm, plan.depthMm, plan.heightMm, 20);
+function CadPlanPreview({ geometry }: { geometry: Ai3dResult["geometry"] }) {
+  const [width,depth,height] = geometry.dimensions;
+  const span = Math.max(width, depth, height, 20);
+  const mesh = useMemo(() => {
+    const data = new THREE.BufferGeometry();
+    data.setAttribute("position",new THREE.BufferAttribute(geometry.positions,3));
+    data.computeVertexNormals();
+    return data;
+  },[geometry]);
+  useEffect(() => () => mesh.dispose(), [mesh]);
   return (
     <div className="cad-preview">
-      <div className="panel-label">3D-VORSCHAU · ZIEHEN ZUM DREHEN</div>
-      <Canvas camera={{ position: [span * 1.25, span * 0.9, span * 1.35], fov: 42, near: 0.1, far: span * 10 }} shadows>
+      <div className="panel-label">STL-VORSCHAU · ZIEHEN ZUM DREHEN</div>
+      <Canvas key={span} camera={{ position: [span * 1.15, span * 1.25, span * 1.9], fov: 42, near: 0.1, far: span * 10 }}>
         <color attach="background" args={["#090d13"]} />
-        <ambientLight intensity={1.15} />
-        <directionalLight position={[span, span * 1.5, span]} intensity={2.1} castShadow />
-        <group position={[-plan.widthMm / 2, 0, -plan.depthMm / 2]}>
-          {plan.primitives.map((primitive, index) => <CadPrimitiveMesh primitive={primitive} key={`${primitive.name}-${index}`} />)}
-        </group>
+        <ambientLight intensity={0.65} />
+        <directionalLight position={[-span, span * 1.5, span]} intensity={2.2} />
+        <directionalLight position={[span, span, -span]} intensity={1.1} />
+        <mesh geometry={mesh} rotation={[-Math.PI/2,0,0]} position={[-width/2,0,depth/2]}>
+          <meshStandardMaterial color="#d9e5cf" roughness={0.72} />
+        </mesh>
         <gridHelper args={[span * 2.5, 24, "#344151", "#202936"]} position={[0, -0.05, 0]} />
-        <OrbitControls makeDefault target={[0, plan.heightMm * 0.35, 0]} enableDamping minDistance={span * 0.65} maxDistance={span * 4} />
+        <OrbitControls makeDefault target={[0, height/2, 0]} enableDamping minDistance={span * 0.3} maxDistance={span * 5} />
       </Canvas>
     </div>
   );
-}
-
-function CadPrimitiveMesh({ primitive }: { primitive: CadPrimitive }) {
-  const [x, y, z] = primitive.position;
-  const [width, depth, height] = primitive.size;
-  const color = primitive.type === "roof" ? "#d98f5c" : primitive.name.toLowerCase().includes("fenster") ? "#71b8ed" : primitive.name.toLowerCase().includes("tür") ? "#9b6848" : "#d9e5cf";
-  if (primitive.type === "cylinder") {
-    return <mesh position={[x, z + height / 2, y]} castShadow receiveShadow>
-      <cylinderGeometry args={[width / 2, width / 2, height, 48]} />
-      <meshStandardMaterial color={color} roughness={0.68} metalness={0.02} />
-    </mesh>;
-  }
-  if (primitive.type === "roof") {
-    return <RoofMesh primitive={primitive} color={color} />;
-  }
-  if (primitive.type === "leaf") {
-    return <LeafMesh primitive={primitive} color="#8fd58a" />;
-  }
-  return <mesh position={[x + width / 2, z + height / 2, y + depth / 2]} castShadow receiveShadow>
-    <boxGeometry args={[width, height, depth]} />
-    <meshStandardMaterial color={color} roughness={0.72} metalness={0.01} />
-  </mesh>;
-}
-
-function LeafMesh({ primitive, color }: { primitive: CadPrimitive; color: string }) {
-  const geometry = useMemo(() => {
-    const [length, width, thickness] = primitive.size;
-    const [px, py, pz] = primitive.position;
-    const rotation = primitive.rotation ?? [0, 0, 0];
-    const radians = rotation.map((angle) => angle * Math.PI / 180);
-    const segments = 18;
-    const positions: number[] = [];
-    const indices: number[] = [];
-    const transform = (point: [number, number, number]) => {
-      let [x, y, z] = point;
-      [y, z] = [y * Math.cos(radians[0]) - z * Math.sin(radians[0]), y * Math.sin(radians[0]) + z * Math.cos(radians[0])];
-      [x, z] = [x * Math.cos(radians[1]) + z * Math.sin(radians[1]), -x * Math.sin(radians[1]) + z * Math.cos(radians[1])];
-      [x, y] = [x * Math.cos(radians[2]) - y * Math.sin(radians[2]), x * Math.sin(radians[2]) + y * Math.cos(radians[2])];
-      positions.push(x + px, z + pz, y + py);
-    };
-    for (let index = 0; index <= segments; index += 1) {
-      const t = index / segments;
-      const taper = Math.pow(Math.sin(Math.PI * t), 0.72);
-      const halfWidth = Math.max(thickness * 0.35, width * 0.5 * taper);
-      const arch = Math.sin(Math.PI * t) * length * 0.12 - t * t * length * 0.08;
-      transform([length * t, -halfWidth, arch]);
-      transform([length * t, halfWidth, arch]);
-      transform([length * t, -halfWidth, arch + thickness]);
-      transform([length * t, halfWidth, arch + thickness]);
-    }
-    for (let index = 0; index < segments; index += 1) {
-      const current = index * 4, next = (index + 1) * 4;
-      indices.push(
-        current + 2, current + 3, next + 3, current + 2, next + 3, next + 2,
-        current, next + 1, current + 1, current, next, next + 1,
-        current, current + 2, next + 2, current, next + 2, next,
-        current + 1, next + 1, next + 3, current + 1, next + 3, current + 3
-      );
-    }
-    const end = segments * 4;
-    indices.push(0, 1, 3, 0, 3, 2, end, end + 3, end + 1, end, end + 2, end + 3);
-    const next = new THREE.BufferGeometry();
-    next.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    next.setIndex(indices);
-    next.computeVertexNormals();
-    return next;
-  }, [primitive]);
-  useEffect(() => () => geometry.dispose(), [geometry]);
-  return <mesh geometry={geometry} castShadow receiveShadow><meshStandardMaterial color={color} roughness={0.72} /></mesh>;
-}
-
-function RoofMesh({ primitive, color }: { primitive: CadPrimitive; color: string }) {
-  const [x, y, z] = primitive.position;
-  const [width, depth, height] = primitive.size;
-  const geometry = useMemo(() => {
-    const next = new THREE.BufferGeometry();
-    next.setAttribute("position", new THREE.Float32BufferAttribute([
-      -width / 2, -height / 2, -depth / 2, width / 2, -height / 2, -depth / 2, 0, height / 2, -depth / 2,
-      -width / 2, -height / 2, depth / 2, width / 2, -height / 2, depth / 2, 0, height / 2, depth / 2
-    ], 3));
-    next.setIndex([0, 2, 1, 3, 4, 5, 0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4, 2, 0, 3, 2, 3, 5]);
-    next.computeVertexNormals();
-    return next;
-  }, [width, depth, height]);
-  useEffect(() => () => geometry.dispose(), [geometry]);
-  return <mesh geometry={geometry} position={[x + width / 2, z + height / 2, y + depth / 2]} castShadow receiveShadow>
-    <meshStandardMaterial color={color} roughness={0.7} />
-  </mesh>;
 }
