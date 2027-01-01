@@ -766,3 +766,7 @@ orientiert sich an Keep a Changelog; Versionen folgen Semantic Versioning.
 ## 0.31.74
 
 - Prompt zu 3D berücksichtigt Drehungen, vereint überlappende Körper und unterstützt Kegel, Ellipsoide, Bohrungen und Aussparungen. Maße und Vorschau stammen aus der Exportgeometrie.
+
+## 0.31.75
+
+- Der Abbruch stoppt den API-Abruf und die lokale CAD-Berechnung. Auch bei Folgeänderungen bleibt die vorherige Vorschau erhalten. Abgebrochene Bildaufträge starten keine weiteren Optimierungsschritte.

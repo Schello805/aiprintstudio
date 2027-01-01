@@ -879,3 +879,5 @@ footer { padding:17px 36px; border-top:1px solid #1c2028; display:flex; justify-
 @container (max-width:320px) {
   .text-baseplate-card .product-shape-row>div {grid-template-columns:1fr}
 }
+
+.ai3d-modal .cad-cancel { position:sticky; bottom:0; z-index:5; padding:8px 0; background:#10151b; }

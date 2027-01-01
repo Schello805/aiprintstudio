@@ -1,7 +1,7 @@
 import { OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { CheckCircle2, ChevronRight, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import {
   formatApiCost,
@@ -15,6 +15,9 @@ import { SaveExportButton } from "./CommonControls";
 export function Ai3dDialog({ close }: { close: () => void }) {
   const [prompt, setPrompt] = useState("Einstöckiges Haus, 80 × 60 × 65 mm, mit überstehendem Satteldach und Schornstein. Mittige Eingangstür mit Stufe, je zwei gleich große eingelassene Fenster vorne und hinten mit Fensterbänken.");
   const [followUp, setFollowUp] = useState("");
+  const cancelled = useRef(false);
+  const [stopping, setStopping] = useState(false);
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [diagnostic, setDiagnostic] = useState<Ai3dDiagnostic>(null);
@@ -84,6 +87,30 @@ export function Ai3dDialog({ close }: { close: () => void }) {
       setError(nextError instanceof Error ? nextError.message : "Der API-Schlüssel konnte nicht gespeichert werden.");
     } finally { setInlineBusy(false); }
   }
+  function begin() {
+    cancelled.current = false;
+    setStopping(false);
+    setNotice("");
+    setBusy(true);
+    setError(null);
+    setDiagnostic(null);
+  }
+  async function cancel() {
+    if (!busy || cancelled.current || !window.desktop) return;
+    cancelled.current = true;
+    setStopping(true);
+    try {
+      await window.desktop.cancelAi3d();
+    } catch {
+      setNotice("Abbruch konnte nicht bestätigt werden. Das Ergebnis wird verworfen.");
+    }
+  }
+  function finish(local = false) {
+    if (cancelled.current) setNotice(local ? "Beispiel abgebrochen." :
+      "Erstellung abgebrochen. Bereits verarbeitete API-Token können Kosten verursachen.");
+    setStopping(false);
+    setBusy(false);
+  }
   async function submit(instruction: string, existing?: Ai3dResult) {
     setProgress({
       phase: "Anfrage vorbereiten",
@@ -93,31 +120,36 @@ export function Ai3dDialog({ close }: { close: () => void }) {
       inputTokens: 0,
       outputTokens: 0
     });
-    setBusy(true); setError(null); setDiagnostic(null);
+    begin();
     try {
       if (!window.desktop) throw new Error("Prompt zu 3D ist nur in der installierten App verfügbar.");
       const next = await window.desktop.createAi3d(instruction, existing?.plan, selectedModel);
+      if (cancelled.current) return;
       if (existing) setPreviousResults((current) => [...current, existing]);
       else setPreviousResults([]);
       setResult(next);
       setFollowUp("");
     } catch (nextError) {
+      if (cancelled.current) return;
       const nextDiagnostic = await window.desktop?.getLastAi3dDiagnostic() ?? null;
+      if (cancelled.current) return;
       setDiagnostic(nextDiagnostic);
       setError(nextDiagnostic?.message ?? (nextError instanceof Error ? nextError.message : "Das KI-Modell konnte nicht erstellt werden."));
-    } finally { setBusy(false); }
+    } finally { finish(); }
   }
   async function loadExample() {
     if (!window.desktop) return;
-    setError(null);
-    setDiagnostic(null);
-    setBusy(true);
+    begin();
+    setProgress(current => ({ ...current, phase:"Beispiel lokal erstellen", progress: 5, estimatedCostEur:null }));
     try {
-      setResult(await window.desktop.getAi3dExample());
+      const example = await window.desktop.getAi3dExample();
+      if (cancelled.current) return;
+      setResult(example);
       setPreviousResults([]);
     } catch {
+      if (cancelled.current) return;
       setError("Das lokale Beispiel konnte nicht erstellt werden.");
-    } finally { setBusy(false); }
+    } finally { finish(true); }
   }
   function undoRevision() {
     setPreviousResults((current) => {
@@ -266,10 +298,13 @@ export function Ai3dDialog({ close }: { close: () => void }) {
           </div>
           <small>Die App startet fehlgeschlagene API-Anfragen nicht automatisch neu, damit bei unklarer Übertragung keine doppelten OpenAI-Kosten entstehen. API-Schlüssel und Prompttext stehen nicht im Log.</small>
         </div>}
-        <div className="modal-actions">
-          <button className="secondary-button" onClick={close} disabled={busy}>{result ? "Schließen" : "Abbrechen"}</button>
-          {!result && <button className="secondary-button" disabled={busy} onClick={() => void loadExample()}>Beispielhaus lokal öffnen</button>}
-          {!result && <button className="primary-button" disabled={busy || loadingModels || !selectedModelDetails || apiStatus?.openAiConfigured !== true || prompt.trim().length < 10} onClick={() => void submit(prompt)}>{busy ? "OpenAI konstruiert …" : "3D-Modell erstellen"} <ChevronRight /></button>}
+        {notice && <div className="notice" role="status">{notice}</div>}
+        <div className={busy ? "modal-actions cad-cancel" : "modal-actions"}>
+          <button className={busy ? "cancel-job-button" : "secondary-button"} onClick={busy ? () => void cancel() : close} disabled={stopping}>
+            {stopping ? "Wird abgebrochen …" : busy ? "Erstellung abbrechen" : result ? "Schließen" : "Abbrechen"}
+          </button>
+          {!result && !busy && <button className="secondary-button" onClick={() => void loadExample()}>Beispielhaus lokal öffnen</button>}
+          {!result && !busy && <button className="primary-button" disabled={loadingModels || !selectedModelDetails || apiStatus?.openAiConfigured !== true || prompt.trim().length < 10} onClick={() => void submit(prompt)}>3D-Modell erstellen <ChevronRight /></button>}
         </div>
       </section>
     </div>

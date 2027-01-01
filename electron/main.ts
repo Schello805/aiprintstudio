@@ -14,7 +14,8 @@ import { prepareDepthInput } from "./depth-input.js";
 import type { ReliefProgress, ReliefResult } from "./relief.js";
 import { exportFitsLimits, validateGeneratedExportBuffer } from "./export-validation.js";
 import { renderTextImage } from "./text-image.js";
-import { buildCadPlanningRequest, buildCadModel, cadTypes, exampleHouse, validateCadPlan, type CadPlan } from "./cad.js";
+import { CadJobs, renderInWorker } from "./cad-jobs.js";
+import { buildCadPlanningRequest, cadTypes, exampleHouse, validateCadPlan, type CadPlan } from "./cad.js";
 import { checkSystemCompatibility } from "./system-check.js";
 import { decryptApiKey, type EncryptedApiKey } from "./api-key-vault.js";
 import { calculateAiCost, defaultOpenAiModel, estimateTokens, fetchModelIds, getOpenAiModel, listOpenAiModels, type OpenAiModelId } from "./openai-usage.js";
@@ -324,6 +325,7 @@ async function removeLegacyStoredOpenAiKey(): Promise<void> {
 }
 
 async function createPrintableCadPlan(
+  signal: AbortSignal,
   prompt: string,
   existingPlan?: CadPlan,
   modelId: OpenAiModelId = defaultOpenAiModel,
@@ -361,6 +363,7 @@ async function createPrintableCadPlan(
     outputTokens: 0
   });
   const response = await fetch("https://api.openai.com/v1/responses", {
+    signal,
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -759,15 +762,24 @@ app.whenReady().then(async () => {
       dataUrl: `data:image/png;base64,${png.toString("base64")}`
     };
   });
-  async function renderCad(plan: CadPlan) {
+  const cadJobs = new CadJobs();
+  async function renderCad(plan: CadPlan, signal: AbortSignal) {
     const outputDirectory = join(previewDirectory(), "prompt");
     await mkdir(outputDirectory, { recursive: true });
     const stlPath = join(outputDirectory, `ki-${Date.now()}.stl`);
-    const { stl, ...geometry } = await buildCadModel(plan);
-    await writeFile(stlPath, stl);
+    const { stl, geometry } = await renderInWorker(plan, signal);
+    try {
+      signal.throwIfAborted();
+      await writeFile(stlPath, stl, {signal});
+      signal.throwIfAborted();
+    } catch (error) {
+      await rm(stlPath, {force:true});
+      throw error;
+    }
     return { stlPath, plan, geometry };
   }
-  ipcMain.handle("ai3d:example", () => renderCad(exampleHouse()));
+  ipcMain.handle("ai3d:cancel", event => cadJobs.cancel(event.sender.id));
+  ipcMain.handle("ai3d:example", event => cadJobs.run(event.sender.id, signal => renderCad(exampleHouse(), signal)));
   ipcMain.handle("ai3d:models", async () => {
     const key = sessionOpenAiKey;
     if (!key) return [];
@@ -777,7 +789,7 @@ app.whenReady().then(async () => {
     return listOpenAiModels(ids);
   });
   ipcMain.handle("ai3d:lastDiagnostic", () => lastAi3dDiagnostic);
-  ipcMain.handle("ai3d:create", async (event, promptValue: string, existingPlanValue?: unknown, modelValue?: string) => {
+  ipcMain.handle("ai3d:create", async (event, promptValue: string, existingPlanValue?: unknown, modelValue?: string) => cadJobs.run(event.sender.id, async signal => {
     const prompt = promptValue.trim();
     if (prompt.length < (existingPlanValue ? 3 : 10) || prompt.length > 800) {
       throw new Error(existingPlanValue ? "Die Folgeanweisung muss 3 bis 800 Zeichen enthalten." : "Beschreibe das Objekt bitte mit 10 bis 800 Zeichen.");
@@ -797,12 +809,14 @@ app.whenReady().then(async () => {
       revision: Boolean(existingPlan)
     });
     try {
-      const { plan, billing } = await createPrintableCadPlan(prompt, existingPlan, selectedModel.id, (progress) => {
+      signal.throwIfAborted();
+      const { plan, billing } = await createPrintableCadPlan(signal, prompt, existingPlan, selectedModel.id, (progress) => {
         stage = progress.phase;
         if (!event.sender.isDestroyed()) event.sender.send("ai3d:progress", progress);
       });
       stage = "Geometrie erzeugen";
-      const rendered = await renderCad(plan);
+      const rendered = await renderCad(plan, signal);
+      signal.throwIfAborted();
       if (!event.sender.isDestroyed()) {
         event.sender.send("ai3d:progress", {
           phase: "Fertig",
@@ -825,6 +839,7 @@ app.whenReady().then(async () => {
       });
       return { ...rendered, billing };
     } catch (error) {
+      if (signal.aborted) throw error;
       const technicalCause = technicalError(error);
       const logPath = await appendAi3dLog({
         timestamp: new Date().toISOString(),
@@ -850,13 +865,12 @@ app.whenReady().then(async () => {
       };
       throw new Error(`${lastAi3dDiagnostic.message} Diagnose-ID: ${diagnosticId}`);
     }
-  });
+  }));
   ipcMain.handle("relief:cancel", async (_event, jobId: string) => {
     const job = reliefJobs.get(jobId);
     if (!job) return false;
     job.controller.abort();
     await job.worker?.terminate();
-    reliefJobs.delete(jobId);
     return true;
   });
   ipcMain.handle("relief:create", async (event, jobId: string, imagePath: string, rawOptions: unknown) => {
@@ -926,6 +940,7 @@ app.whenReady().then(async () => {
         });
       });
     } catch (error) {
+      if (controller.signal.aborted) throw new Error("Vorgang abgebrochen.");
       const message = error instanceof Error ? error.message : "Unbekannter Exportfehler";
       const diagnosticId = `RELIEF-${Date.now().toString(36).toUpperCase()}`;
       await appendReliefLog({

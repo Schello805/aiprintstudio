@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld("desktop", Object.freeze({
   clearRecovery: () => ipcRenderer.invoke("recovery:clear"),
   showDiagnosticLogs: () => ipcRenderer.invoke("diagnostics:showLogs"),
   createTextImage: (options) => ipcRenderer.invoke("text:createImage", options),
+  cancelAi3d: () => ipcRenderer.invoke("ai3d:cancel"),
   getAi3dExample: () => ipcRenderer.invoke("ai3d:example"),
   getAi3dModels: () => ipcRenderer.invoke("ai3d:models"),
   getLastAi3dDiagnostic: () => ipcRenderer.invoke("ai3d:lastDiagnostic"),

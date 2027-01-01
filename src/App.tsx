@@ -341,6 +341,9 @@ export function App() {
       // Eine Reparatur darf niemals das vom Nutzer gewählte Verfahren ändern.
       // Insbesondere bleibt ein Wappen im Vektormodus und wird nicht mehr
       // stillschweigend als Wortlogo neu interpretiert.
+      const checkActive = () => {
+        if (activeReliefJob.current !== jobId) throw new Error("Vorgang abgebrochen");
+      };
       const textWithBaseplate = studioTool === "text" && includeLogoBackground;
       // A transparent SVG has no guaranteed plate path. Build a full plate
       // from the image bounds when the user explicitly requests one.
@@ -422,6 +425,7 @@ export function App() {
             smoothing: variant.smoothing,
             detail: variant.detail
           });
+          checkActive();
           if (!candidate) throw new Error("Vorgang abgebrochen");
           const recommended = optimizationMode === "vector" ? 1 : automaticSmoothing;
           const rank = rankReliefCandidate({
@@ -459,6 +463,7 @@ export function App() {
       request.resolution = currentResolution;
       reliefProgressWindow.current = { start: repair ? 52 : 2, end: 90 };
       let next = await window.desktop.createRelief(jobId, file.path, request);
+      checkActive();
       for (let attempt = 0; next && reduceTo250kTriangles && (next.triangleCount > 250_000 || next.fileBytes.stl > 25_000_000 || next.fileBytes.threeMf > 25_000_000) && attempt < 8; attempt += 1) {
         const triangleFactor = Math.sqrt(225_000 / Math.max(1, next.triangleCount));
         const fileFactor = Math.sqrt(23_000_000 / Math.max(1, next.fileBytes.stl, next.fileBytes.threeMf));
@@ -477,6 +482,7 @@ export function App() {
           ...request,
           resolution: currentResolution
         });
+        checkActive();
       }
       if (next) {
         if (next.triangleCount > 250_000 || next.fileBytes.stl > 25_000_000 || next.fileBytes.threeMf > 25_000_000) {
@@ -501,7 +507,7 @@ export function App() {
     } catch (error) {
       setActiveSection("settings");
       const message = error instanceof Error ? error.message : "Das Modell konnte nicht erstellt werden.";
-      if (message.includes("Vorgang abgebrochen")) setUploadStatus("Erstellung abgebrochen. Deine Vorlage und Einstellungen bleiben erhalten.");
+      if (activeReliefJob.current !== jobId || message.includes("Vorgang abgebrochen")) setUploadStatus("Erstellung abgebrochen. Deine Vorlage und Einstellungen bleiben erhalten.");
       else setFileError(message);
     } finally {
       if (activeReliefJob.current === jobId) activeReliefJob.current = null;
@@ -613,12 +619,13 @@ export function App() {
   async function cancelRelief() {
     const jobId = activeReliefJob.current;
     if (!jobId || !window.desktop) return;
+    activeReliefJob.current = null;
     setReliefProgress((current) => ({
       ...current,
       phase: "Wird abgebrochen",
       detail: "Worker und laufende Berechnung werden sicher beendet …"
     }));
-    await window.desktop.cancelRelief(jobId);
+    await window.desktop.cancelRelief(jobId).catch(() => false);
   }
 
   function returnToToolSelection() {

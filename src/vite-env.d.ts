@@ -81,6 +81,7 @@ interface Window {
       technicalCause: string;
       logPath: string;
     } | null>;
+    cancelAi3d: () => Promise<boolean>;
     getAi3dExample: () => ReturnType<NonNullable<Window["desktop"]>["createAi3d"]>;
     createAi3d: (prompt: string, existingPlan?: {
       title: string; widthMm: number; depthMm: number; heightMm: number;
