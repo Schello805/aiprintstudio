@@ -17,7 +17,7 @@ import { renderTextImage } from "./text-image.js";
 import { buildCadPlanningRequest, encodeCadStl, validateCadPlan, type CadPlan } from "./cad.js";
 import { checkSystemCompatibility } from "./system-check.js";
 import { decryptApiKey, type EncryptedApiKey } from "./api-key-vault.js";
-import { calculateAiCost, defaultOpenAiModel, estimateTokens, getOpenAiModel, listOpenAiModels, type OpenAiModelId } from "./openai-usage.js";
+import { calculateAiCost, defaultOpenAiModel, estimateTokens, fetchModelIds, getOpenAiModel, listOpenAiModels, type OpenAiModelId } from "./openai-usage.js";
 import {
   isAllowedShowItemPath,
   isApprovedSourceImagePath,
@@ -41,6 +41,7 @@ type StoredSettings = {
 
 const settingsDirectoryName = "de.michaelschellenberger.aiprintstudio";
 let sessionOpenAiKey: string | null = null;
+let availableModelIds = new Set<string>();
 const reliefJobs = new Map<string, { controller: AbortController; worker?: Worker }>();
 const approvedSourcePaths = new Set<string>();
 const previewDirectoryName = "AI Print Studio Preview";
@@ -72,7 +73,7 @@ function isPreviewExportPath(path: string): boolean {
 type Ai3dProgress = {
   phase: string;
   progress: number;
-  estimatedCostEur: number;
+  estimatedCostEur: number | null;
   exactTokenUsage: boolean;
   inputTokens: number;
   outputTokens: number;
@@ -328,7 +329,7 @@ async function createPrintableCadPlan(
   modelId: OpenAiModelId = defaultOpenAiModel,
   onProgress: (progress: Ai3dProgress) => void = () => undefined
 ) {
-  const selectedModel = getOpenAiModel(modelId);
+  const selectedModel = getOpenAiModel(modelId, availableModelIds);
   const apiKey = sessionOpenAiKey;
   if (!apiKey) {
     const settings = await readSettings();
@@ -364,7 +365,6 @@ async function createPrintableCadPlan(
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: selectedModel.id,
-      reasoning: { effort: "medium" },
       input: planningInput,
       stream: true,
       text: {
@@ -388,6 +388,7 @@ async function createPrintableCadPlan(
       }
     })
   });
+  if ([400,403,404].includes(response.status)) throw new Error(`OpenAI hat die CAD-Anfrage für ${modelId} abgelehnt (${response.status}). Prüfe den Modellzugriff oder wähle ein Modell mit strukturierten Antworten.`);
   if (!response.ok) throw new Error(`OpenAI konnte den CAD-Bauplan nicht erzeugen (${response.status}). Prüfe API-Key und Guthaben.`);
   if (!response.body) throw new Error("OpenAI hat keinen lesbaren Antwortstrom geliefert.");
   onProgress({
@@ -604,20 +605,24 @@ app.whenReady().then(async () => {
     delete settings.openAiVault;
     delete settings.encryptedOpenAiKey;
     await writeSettings(settings);
+    availableModelIds.clear();
     sessionOpenAiKey = normalized;
   });
   ipcMain.handle("settings:unlockOpenAiKey", async (_event, password?: string) => {
     const settings = await readSettings();
     if (sessionOpenAiKey) return;
     if (settings.openAiApiKey) {
+      availableModelIds.clear();
       sessionOpenAiKey = settings.openAiApiKey;
       return;
     }
     if (settings.openAiVault && password) {
+      availableModelIds.clear();
       sessionOpenAiKey = await decryptApiKey(settings.openAiVault, password);
     }
   });
   ipcMain.handle("settings:removeOpenAiKey", async () => {
+    availableModelIds.clear();
     sessionOpenAiKey = null;
     const settings = await readSettings();
     delete settings.openAiApiKey;
@@ -754,7 +759,14 @@ app.whenReady().then(async () => {
       dataUrl: `data:image/png;base64,${png.toString("base64")}`
     };
   });
-  ipcMain.handle("ai3d:models", () => listOpenAiModels());
+  ipcMain.handle("ai3d:models", async () => {
+    const key = sessionOpenAiKey;
+    if (!key) return [];
+    const ids = await fetchModelIds(key);
+    if (key !== sessionOpenAiKey) throw new Error("API-Zugang geändert. Bitte erneut laden.");
+    availableModelIds = ids;
+    return listOpenAiModels(ids);
+  });
   ipcMain.handle("ai3d:lastDiagnostic", () => lastAi3dDiagnostic);
   ipcMain.handle("ai3d:create", async (event, promptValue: string, existingPlanValue?: unknown, modelValue?: string) => {
     const prompt = promptValue.trim();
@@ -762,7 +774,7 @@ app.whenReady().then(async () => {
       throw new Error(existingPlanValue ? "Die Folgeanweisung muss 3 bis 800 Zeichen enthalten." : "Beschreibe das Objekt bitte mit 10 bis 800 Zeichen.");
     }
     const existingPlan = existingPlanValue ? validateCadPlan(existingPlanValue) : undefined;
-    const selectedModel = getOpenAiModel(modelValue || defaultOpenAiModel);
+    const selectedModel = getOpenAiModel(modelValue || defaultOpenAiModel, availableModelIds);
     const startedAt = Date.now();
     const diagnosticId = `AI3D-${startedAt.toString(36).toUpperCase()}`;
     let stage = "Anfrage vorbereiten";

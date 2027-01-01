@@ -24,14 +24,14 @@ export function Ai3dDialog({ close }: { close: () => void }) {
   const [previousResults, setPreviousResults] = useState<Ai3dResult[]>([]);
   const [apiStatus, setApiStatus] = useState<SettingsStatus | null>(null);
   const [models, setModels] = useState<Ai3dModel[]>([]);
-  const [selectedModel, setSelectedModel] = useState<Ai3dModel["id"]>(() => {
-    const saved = localStorage.getItem("ai-print-studio.ai3d-model");
-    return saved === "gpt-5.6-sol" || saved === "gpt-5.6-luna" ? saved : "gpt-5.6-terra";
-  });
+  const [selectedModel, setSelectedModel] = useState("");
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelError, setModelError] = useState("");
+  const [reload, setReload] = useState(0);
   const [progress, setProgress] = useState({
     phase: "Anfrage vorbereiten",
     progress: 0,
-    estimatedCostEur: 0,
+    estimatedCostEur: null as number | null,
     exactTokenUsage: false,
     inputTokens: 0,
     outputTokens: 0
@@ -44,10 +44,32 @@ export function Ai3dDialog({ close }: { close: () => void }) {
 
   useEffect(() => {
     void refreshApiStatus();
-    void window.desktop?.getAi3dModels().then(setModels);
+
   }, [refreshApiStatus]);
   useEffect(() => window.desktop?.onAi3dProgress((nextProgress) => setProgress(nextProgress)), []);
-  useEffect(() => localStorage.setItem("ai-print-studio.ai3d-model", selectedModel), [selectedModel]);
+  useEffect(() => {
+    if (!apiStatus?.openAiConfigured || !window.desktop) return;
+    let active = true;
+    setLoadingModels(true);
+    setModelError("");
+    void window.desktop.getAi3dModels().then(list => {
+      if (!active) return;
+      setModels(list);
+      const saved = localStorage.getItem("ai-print-studio.ai3d-model");
+      const preferred = saved || "gpt-5.6-terra";
+      setSelectedModel(list.some(m => m.id === preferred) ? preferred : "");
+      if (!list.length) setModelError("Dieser API-Zugang meldet keine Modelle.");
+    }).catch(err => {
+      if (!active) return;
+      setModels([]);
+      setSelectedModel("");
+      const message = err instanceof Error ? err.message.replace(/^Error invoking remote method .*?: Error: /, "") : "";
+      setModelError(message.includes("HTTP 401")
+        ? "OpenAI hat die Anmeldung abgelehnt (HTTP 401). Prüfe deinen API-Schlüssel oder ersetze ihn oben."
+        : message || "Modellliste konnte nicht geladen werden.");
+    }).finally(() => { if (active) setLoadingModels(false); });
+    return () => { active = false; };
+  }, [apiStatus?.openAiConfigured, reload]);
 
   const [inlineApiKey, setInlineApiKey] = useState("");
   const [inlineBusy, setInlineBusy] = useState(false);
@@ -58,6 +80,7 @@ export function Ai3dDialog({ close }: { close: () => void }) {
       if (!window.desktop) throw new Error("Die Desktop-Verbindung ist nicht verfügbar.");
       await window.desktop.saveOpenAiKey(inlineApiKey);
       await refreshApiStatus();
+      setReload(n => n + 1);
       setInlineApiKey("");
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : "Der API-Schlüssel konnte nicht gespeichert werden.");
@@ -67,7 +90,7 @@ export function Ai3dDialog({ close }: { close: () => void }) {
     setProgress({
       phase: "Anfrage vorbereiten",
       progress: 2,
-      estimatedCostEur: 0,
+      estimatedCostEur: null as number | null,
       exactTokenUsage: false,
       inputTokens: 0,
       outputTokens: 0
@@ -101,11 +124,11 @@ export function Ai3dDialog({ close }: { close: () => void }) {
         <div className="modal-icon"><Sparkles /></div>
         <p className="eyebrow">KI · VOLLSTÄNDIGES 3D-OBJEKT</p>
         <h2 id="ai3d-title">{result ? "3D-Modell prüfen und weiterentwickeln" : "Prompt zu druckbarer STL"} <span className="beta-badge">BETA</span></h2>
-        {!apiStatus?.openAiConfigured && (
+        {(!apiStatus?.openAiConfigured || modelError.includes("HTTP 401")) && (
           <div className="ai-key-inline-panel notice">
             <Sparkles />
             <div style={{ flex: 1 }}>
-              <strong>OpenAI API-Schlüssel hinterlegen</strong>
+              <strong>{apiStatus?.openAiConfigured ? "OpenAI API-Schlüssel ersetzen" : "OpenAI API-Schlüssel hinterlegen"}</strong>
               <p>Für Prompt zu 3D wird ein OpenAI API-Schlüssel benötigt. Er wird lokal gespeichert und steht dir direkt ohne Passwort zur Verfügung.</p>
               <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                 <input
@@ -128,21 +151,33 @@ export function Ai3dDialog({ close }: { close: () => void }) {
             </div>
           </div>
         )}
-        {apiStatus?.openAiConfigured && !result && <div className="notice"><CheckCircle2 /> Der gespeicherte OpenAI API-Schlüssel ist einsatzbereit.</div>}
-        {!result && <>
-          <p>OpenAI erstellt einen validierten CAD-Bauplan aus druckbaren Grundkörpern; Vorschau, Geometrie und STL erzeugt die App anschließend lokal.</p>
-          <div className="ai-model-picker">
-            <label htmlFor="ai3d-model">OPENAI-MODELL</label>
-            <select id="ai3d-model" value={selectedModel} onChange={(event) => setSelectedModel(event.target.value as Ai3dModel["id"])} disabled={busy}>
-              {models.map((model) => <option key={model.id} value={model.id}>{model.name} · {model.role} · typisch ca. {formatApiCost(model.typicalCostEur)}</option>)}
-            </select>
-            {selectedModelDetails && <div className="ai-model-detail">
-              <div><strong>{selectedModelDetails.role}</strong><span>{selectedModelDetails.description}</span></div>
-              <div><small>TYPISCHE ANFRAGE</small><strong>ca. {formatApiCost(selectedModelDetails.typicalCostEur)}</strong></div>
-              <div><small>PREIS JE 1 MIO. TOKEN</small><span>${selectedModelDetails.inputUsdPerMillion} Eingabe · ${selectedModelDetails.outputUsdPerMillion} Ausgabe</span></div>
-            </div>}
-            <small className="ai-model-disclaimer">„Typisch“ rechnet beispielhaft mit 1.000 Eingabe- und 2.000 Ausgabetoken. Komplexe Modelle und Folgeänderungen können abweichen.</small>
+        {apiStatus?.openAiConfigured && models.length > 0 && !result && <div className="notice"><CheckCircle2 /> Modellliste von OpenAI geladen.</div>}
+        {apiStatus?.openAiConfigured && <div className="ai-model-picker">
+          <div className="ai-model-heading">
+            <label htmlFor="ai3d-model">OpenAI-Modell {models.length > 0 && `(${models.length})`}</label>
+            <button type="button" disabled={busy || loadingModels} onClick={() => setReload(n => n + 1)}>Aktualisieren</button>
           </div>
+          <select id="ai3d-model" value={selectedModel} disabled={busy || loadingModels || !models.length}
+            onChange={event => {
+              setSelectedModel(event.target.value);
+              localStorage.setItem("ai-print-studio.ai3d-model", event.target.value);
+            }}>
+            <option value="" disabled>{loadingModels ? "Modelle werden geladen …" : "Modell auswählen"}</option>
+            {[true,false].map(text => {
+              const group = models.filter(m => m.textCandidate === text);
+              return group.length > 0 && <optgroup key={String(text)} label={text ? "Text und Code" : "Weitere Modelle"}>
+                {group.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </optgroup>;
+            })}
+          </select>
+          {modelError && <span role="alert">{modelError}</span>}
+          <small>Für CAD braucht das Modell strukturierte Textantworten und Streaming. Die Liste enthält auch andere Modelltypen.</small>
+          {selectedModelDetails && <small>{selectedModelDetails.typicalCostEur == null
+            ? "Preis unbekannt. Bei der Erstellung können API-Kosten anfallen."
+            : `Beispielkosten ca. ${formatApiCost(selectedModelDetails.typicalCostEur)} für 1.000 Eingabe- und 2.000 Ausgabetoken.`}</small>}
+        </div>}
+        {!result && <>
+          <p>OpenAI plant das Objekt. Vorschau, Geometrie und STL entstehen lokal.</p>
           <label htmlFor="ai3d-prompt">OBJEKT BESCHREIBEN</label>
           <textarea id="ai3d-prompt" rows={5} maxLength={800} value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={busy} />
         </>}
@@ -166,7 +201,7 @@ export function Ai3dDialog({ close }: { close: () => void }) {
               onChange={(event) => setFollowUp(event.target.value)}
               disabled={busy}
             />
-            <button className="primary-button" disabled={busy || followUp.trim().length < 3} onClick={() => void submit(followUp, result)}>
+            <button className="primary-button" disabled={busy || loadingModels || !selectedModelDetails || followUp.trim().length < 3} onClick={() => void submit(followUp, result)}>
               {busy ? "Änderung wird konstruiert …" : "Änderung anwenden"} <ChevronRight />
             </button>
           </div>
@@ -190,7 +225,7 @@ export function Ai3dDialog({ close }: { close: () => void }) {
           <div className="ai-cost-live">
             <div>
               <small>AKTUELLE API-KOSTEN</small>
-              <strong>ca. {formatApiCost(progress.estimatedCostEur)}</strong>
+              <strong>{progress.estimatedCostEur == null ? "Preis unbekannt" : `ca. ${formatApiCost(progress.estimatedCostEur)}`}</strong>
             </div>
             <span>{progress.exactTokenUsage ? "Tokenverbrauch vollständig" : `${progress.inputTokens + progress.outputTokens} Token · laufende Schätzung`}</span>
           </div>
@@ -198,7 +233,7 @@ export function Ai3dDialog({ close }: { close: () => void }) {
         </div>}
         {!busy && result?.billing && <div className="ai-cost-result">
           <span>Letzte OpenAI-Anfrage</span>
-          <strong>ca. {formatApiCost(result.billing.estimatedCostEur)}</strong>
+          <strong>{result.billing.estimatedCostEur == null ? "Preis unbekannt" : `ca. ${formatApiCost(result.billing.estimatedCostEur)}`}</strong>
           <small>{result.billing.inputTokens.toLocaleString("de-DE")} Eingabe-Token · {result.billing.outputTokens.toLocaleString("de-DE")} Ausgabe-Token</small>
         </div>}
         {error && <div className="ai-error-diagnostic">
@@ -215,13 +250,13 @@ export function Ai3dDialog({ close }: { close: () => void }) {
           </dl>}
           <div className="ai-error-actions">
             {diagnostic && <button className="secondary-button" onClick={() => void window.desktop?.showItemInFolder(diagnostic.logPath)}>Diagnose-Log im Finder</button>}
-            <button className="secondary-button" disabled={busy || (result ? followUp.trim().length < 3 : prompt.trim().length < 10)} onClick={() => void submit(result ? followUp : prompt, result ?? undefined)}>Bewusst erneut versuchen</button>
+            <button className="secondary-button" disabled={busy || loadingModels || !selectedModelDetails || (result ? followUp.trim().length < 3 : prompt.trim().length < 10)} onClick={() => void submit(result ? followUp : prompt, result ?? undefined)}>Bewusst erneut versuchen</button>
           </div>
           <small>Die App startet fehlgeschlagene API-Anfragen nicht automatisch neu, damit bei unklarer Übertragung keine doppelten OpenAI-Kosten entstehen. API-Schlüssel und Prompttext stehen nicht im Log.</small>
         </div>}
         <div className="modal-actions">
           <button className="secondary-button" onClick={close} disabled={busy}>{result ? "Schließen" : "Abbrechen"}</button>
-          {!result && <button className="primary-button" disabled={busy || apiStatus?.openAiConfigured !== true || prompt.trim().length < 10} onClick={() => void submit(prompt)}>{busy ? "OpenAI konstruiert …" : "3D-Modell erstellen"} <ChevronRight /></button>}
+          {!result && <button className="primary-button" disabled={busy || loadingModels || !selectedModelDetails || apiStatus?.openAiConfigured !== true || prompt.trim().length < 10} onClick={() => void submit(prompt)}>{busy ? "OpenAI konstruiert …" : "3D-Modell erstellen"} <ChevronRight /></button>}
         </div>
       </section>
     </div>

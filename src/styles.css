@@ -590,7 +590,12 @@ footer { padding:17px 36px; border-top:1px solid #1c2028; display:flex; justify-
 .ai-cost-result strong { color:#a5f36d; font-size:13px; font-variant-numeric:tabular-nums; }
 .ai-cost-result small { text-align:right; }
 .ai-model-picker { display:grid; gap:7px; margin:14px 0; }
-.ai-model-picker>label { color:#89948a; font-size:8px; font-weight:850; letter-spacing:.1em; }
+.ai-model-heading {display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:700}
+.ai-model-heading button {background:none;border:0;color:#aff274;cursor:pointer;font-size:11px}
+.ai-model-picker small {color:#b4bdc8;font-size:11px;line-height:1.4}
+.ai-model-picker [role=alert] {color:#ffbd86;font-size:12px}
+.ai-model-picker select {min-width:0;max-width:100%}
+.ai-model-picker {grid-template-columns:minmax(0,1fr)}
 .ai-model-picker>select { width:100%; min-height:44px; border:1px solid #43533e; border-radius:9px; background:#0c120c; color:#e3efde; padding:0 12px; font-size:11px; font-weight:750; cursor:pointer; outline:none; }
 .ai-model-picker>select:focus { border-color:#8eea66; box-shadow:0 0 0 3px #8eea6615; }
 .ai-model-detail { display:grid; grid-template-columns:minmax(0,1.4fr) auto auto; gap:10px; padding:10px 12px; border:1px solid #303b2d; border-radius:9px; background:#111711; }

@@ -64,14 +64,12 @@ interface Window {
       originalDataUrl?: string;
     }>;
     getAi3dModels: () => Promise<Array<{
-      id: "gpt-5.6-sol" | "gpt-5.6-terra" | "gpt-5.6-luna";
+      id: string;
       name: string;
-      role: string;
-      description: string;
-      inputUsdPerMillion: number;
-      cachedInputUsdPerMillion: number;
-      outputUsdPerMillion: number;
-      typicalCostEur: number;
+      textCandidate: boolean;
+      inputUsdPerMillion: number | null;
+      outputUsdPerMillion: number | null;
+      typicalCostEur: number | null;
     }>>;
     getLastAi3dDiagnostic: () => Promise<{
       id: string;
@@ -86,7 +84,7 @@ interface Window {
     createAi3d: (prompt: string, existingPlan?: {
       title: string; widthMm: number; depthMm: number; heightMm: number;
       primitives: Array<{ type: "box" | "cylinder" | "roof" | "leaf"; name: string; position: [number, number, number]; size: [number, number, number]; rotation?: [number, number, number] }>;
-    }, model?: "gpt-5.6-sol" | "gpt-5.6-terra" | "gpt-5.6-luna") => Promise<{
+    }, model?: string) => Promise<{
       stlPath: string;
       plan: {
         title: string; widthMm: number; depthMm: number; heightMm: number;
@@ -97,13 +95,13 @@ interface Window {
         inputTokens: number;
         outputTokens: number;
         cachedTokens: number;
-        estimatedCostEur: number;
+        estimatedCostEur: number | null;
       };
     }>;
     onAi3dProgress: (callback: (progress: {
       phase: string;
       progress: number;
-      estimatedCostEur: number;
+      estimatedCostEur: number | null;
       exactTokenUsage: boolean;
       inputTokens: number;
       outputTokens: number;

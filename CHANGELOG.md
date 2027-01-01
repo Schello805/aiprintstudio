@@ -758,3 +758,7 @@ orientiert sich an Keep a Changelog; Versionen folgen Semantic Versioning.
 ## 0.31.72
 
 - Bild zu 3D bietet Logo & Grafik, Foto & 3D-Tiefe und Untersetzer. Der Hintergrund lässt sich bei Grafiken als Grundplatte mitdrucken.
+
+## 0.31.73
+
+- Prompt zu 3D lädt die Modelle des aktiven API-Zugangs und erlaubt den Wechsel auch bei Folgeänderungen.

@@ -9,7 +9,7 @@ CAD-Pläne und Mesh-Dateien bleiben standardmäßig auf dem eigenen Mac.
 
 [![Quality](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml/badge.svg)](https://github.com/Schello805/aiprintstudio/actions/workflows/quality.yml)
 
-> Aktueller Quellcode-Stand: Version 0.31.72. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
+> Aktueller Quellcode-Stand: Version 0.31.73. Bild- und Schrift-Reliefs, Lithophane, mehrfarbige
 > AMS-3MF-Dateien sowie einfache, per OpenAI geplante und lokal konstruierte
 > Prompt-zu-3D-Modelle sind testbar. Die vollständige Rundum-Rekonstruktion aus
 > einem einzelnen Bild bleibt eine spätere Ausbaustufe.
@@ -179,12 +179,12 @@ API-Schlüssel noch den Prompttext. Eine fehlgeschlagene Anfrage wird nicht
 automatisch neu gestartet, weil eine unklare Übertragung andernfalls doppelte
 API-Kosten verursachen könnte.
 
-Vor der Erstellung kann zwischen **GPT-5.6 Sol** für maximale Qualität,
-**GPT-5.6 Terra** als empfohlener Balance und **GPT-5.6 Luna** für günstige
-Versuche gewählt werden. Das Dropdown zeigt die offiziellen Ein- und
-Ausgabepreise sowie einen typischen Beispielbetrag auf Basis von 1.000 Eingabe-
-und 2.000 Ausgabetoken. Die tatsächliche Abrechnung richtet sich nach der
-Nutzung des eigenen OpenAI-Kontos.
+Beim Öffnen von **Prompt zu 3D** ruft die App mit dem aktiven API-Schlüssel
+die Modellliste von OpenAI ab. Die Auswahl gilt auch für Folgeänderungen
+und lässt sich jederzeit wechseln. **Aktualisieren** lädt die Liste erneut.
+Für CAD sind strukturierte Textausgaben und Streaming erforderlich. Der
+Modellkatalog enthält auch spezialisierte Modelle ohne diese Funktionen.
+Nur für lokal hinterlegte Tarife zeigt die App eine Kostenschätzung.
 
 ## Bild zu 3D ausprobieren
 

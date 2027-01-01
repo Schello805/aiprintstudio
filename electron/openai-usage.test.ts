@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateAiCost, estimateTokens, getOpenAiModel, listOpenAiModels } from "./openai-usage";
+import { calculateAiCost, estimateTokens, fetchModelIds, getOpenAiModel, listOpenAiModels } from "./openai-usage";
 
 describe("OpenAI usage estimate", () => {
   it("calculates input, cached input and output with the configured EUR estimate", () => {
@@ -15,11 +15,23 @@ describe("OpenAI usage estimate", () => {
     expect(estimateTokens("")).toBe(1);
   });
 
-  it("lists only supported models with increasing typical costs", () => {
-    const models = listOpenAiModels();
-    expect(models.map((model) => model.id)).toEqual(["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]);
-    expect(models[0].typicalCostEur).toBeGreaterThan(models[1].typicalCostEur);
-    expect(models[1].typicalCostEur).toBeGreaterThan(models[2].typicalCostEur);
-    expect(() => getOpenAiModel("unknown")).toThrow(/nicht unterstützt/);
+  it("lists account models once and validates selection against the active list", async () => {
+    const ids = await fetchModelIds("test", async (url, init) => {
+      expect(url).toBe("https://api.openai.com/v1/models");
+      expect(init?.body).toBeUndefined();
+      return Response.json({data:[{id:"gpt-future"},{id:"tts-1"},{id:"gpt-future"},{id:"ft:gpt-x:org::custom"}, {},null]});
+    });
+    const models = listOpenAiModels(ids);
+    expect(models.map(m => m.id)).toEqual(["ft:gpt-x:org::custom","gpt-future","tts-1"]);
+    expect(models.map(m => m.textCandidate)).toEqual([true,true,false]);
+    expect(models[1].typicalCostEur).toBeNull();
+    expect(getOpenAiModel("gpt-future",ids).id).toBe("gpt-future");
+    expect(() => getOpenAiModel("gpt-5.6-sol",ids)).toThrow(/nicht verfügbar/);
+  });
+
+  it("handles empty accounts, malformed lists and permission failures", async () => {
+    expect(await fetchModelIds("test", async () => Response.json({data:[]}))).toEqual(new Set());
+    await expect(fetchModelIds("test", async () => Response.json({}))).rejects.toThrow(/Ungültige/);
+    await expect(fetchModelIds("test", async () => new Response(null,{status:403}))).rejects.toThrow(/403/);
   });
 });
